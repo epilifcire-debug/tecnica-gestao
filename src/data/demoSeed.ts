@@ -245,7 +245,7 @@ export function buildSeed(): Record<string, Row[]> {
     id: true, razao_social: "Técnica Engenharia Ltda", nome_fantasia: "Técnica Engenharia", cnpj: "12345678000195",
     email: "contato@tecnica.eng.br", telefone: "7930000000", endereco: "Av. Ivo do Prado, 1000", cidade: "Aracaju", uf: "SE",
     logo_url: null, slogan: "Gestão de Obras", rodape_documentos: "Técnica Engenharia — Planejamento • Execução • Resultados",
-    assinatura_visivel: true, assinatura_texto: "by: efcsys", assinatura_link: "https://efcsys.com", assinatura_logo_url: null,
+    assinatura_visivel: true, assinatura_texto: "by: efcsys", assinatura_link: "https://www.efcsys.com", assinatura_logo_url: null,
   }];
 
   const material_movimentos = [

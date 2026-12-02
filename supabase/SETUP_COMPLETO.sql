@@ -335,7 +335,7 @@ create table if not exists public.empresa_config (
   rodape_documentos    text,                 -- texto padrão em PDFs (orçamento, RDO)
   assinatura_visivel   boolean not null default true,
   assinatura_texto     text not null default 'by: efcsys',
-  assinatura_link      text default 'https://efcsys.com',
+  assinatura_link      text default 'https://www.efcsys.com',
   assinatura_logo_url  text,
   updated_at           timestamptz not null default now(),
   updated_by           uuid references auth.users(id) on delete set null
