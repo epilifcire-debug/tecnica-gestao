@@ -105,9 +105,9 @@ function UserForm({ row, onClose, master, self }: { row: Row | null; onClose: ()
     { name: "cargo", label: "Cargo / função", hidden: (v) => v.role === "cliente" },
     { name: "role", label: "Perfil de acesso", type: "select", required: true, options: roleOpts, disabled: () => self, hint: self ? "Você não pode alterar o seu próprio perfil." : undefined },
     { name: "cliente_id", label: "Cliente vinculado", type: "ref", ref: { table: "clientes" }, required: true, hidden: (v) => v.role !== "cliente", hint: "O cliente verá somente as obras deste cadastro no Portal." },
-    { name: "senha_provisoria", label: "Senha provisória", hidden: () => !isNew, hint: "Obrigatória sem e-mail. Com e-mail, deixe em branco para enviar convite.",
+    { name: "senha_provisoria", label: "Senha provisória", type: "password", hidden: () => !isNew, hint: "Obrigatória sem e-mail. Com e-mail, deixe em branco para enviar convite.",
       validate: (v, a) => (!a.email && !v ? "Informe uma senha (mín. 8) ou um e-mail." : v && String(v).length < 8 ? "Mínimo de 8 caracteres." : null) },
-    { name: "nova_senha", label: "Definir nova senha (opcional)", hidden: () => isNew, hint: "Útil para quem não tem e-mail. Mínimo 8 caracteres.", validate: (v) => (v && String(v).length < 8 ? "Mínimo de 8 caracteres." : null) },
+    { name: "nova_senha", label: "Definir nova senha (opcional)", type: "password", hidden: () => isNew, hint: "Útil para quem não tem e-mail. Mínimo 8 caracteres.", validate: (v) => (v && String(v).length < 8 ? "Mínimo de 8 caracteres." : null) },
     { name: "ativo", label: "Usuário ativo", type: "switch", hidden: () => !isNew },
   ];
   const [v, setV] = useState<Row>({});

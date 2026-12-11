@@ -14,7 +14,7 @@ export const OBRA_FIELDS: FieldDef[] = [
   { name: "uf", label: "UF", validate: (v) => (v && !/^[A-Za-z]{2}$/.test(v) ? "Use a sigla (ex.: SE)." : null) },
   { name: "data_inicio", label: "Início", type: "date" },
   { name: "previsao_termino", label: "Previsão de término", type: "date", validate: (v, a) => (v && a.data_inicio && v < a.data_inicio ? "Deve ser depois do início." : null) },
-  { name: "valor_contratado", label: "Valor contratado (R$)", type: "money" },
+  { name: "valor_contratado", label: "Valor contratado (R$)", type: "money", emptyAs: 0 },
   { name: "area_m2", label: "Área (m²)", type: "number", min: 0 },
   { name: "descricao", label: "Descrição", type: "textarea" },
 ];

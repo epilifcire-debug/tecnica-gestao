@@ -9,8 +9,11 @@ import { resolveDemoUrl } from "./demoArt";
 export function useList<T = Row>(table: string, opts?: ListOpts, enabled = true) {
   return useQuery({ queryKey: [table, "list", opts ?? {}], queryFn: () => api().list<T>(table, opts), enabled });
 }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUuid = (v: string | undefined | null): v is string => !!v && UUID.test(v);
+/** Busca um registro. Id inválido (ex.: endereço digitado errado) não consulta o banco e volta sem dados. */
 export function useGet<T = Row>(table: string, id: string | undefined, embed?: string[]) {
-  return useQuery({ queryKey: [table, "get", id, embed ?? []], queryFn: () => api().get<T>(table, id!, embed), enabled: !!id });
+  return useQuery({ queryKey: [table, "get", id, embed ?? []], queryFn: () => api().get<T>(table, id!, embed), enabled: isUuid(id) });
 }
 export function useRpc<T = unknown>(fn: string, args: Row, key: QueryKey = [], enabled = true) {
   return useQuery({ queryKey: ["rpc", fn, args, ...key], queryFn: () => api().rpc<T>(fn, args), enabled });

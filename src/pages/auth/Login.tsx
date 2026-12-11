@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle, LogIn } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
@@ -10,6 +10,13 @@ import { IS_DEMO } from "@/lib/env";
 import { AuthLayout } from "./AuthLayout";
 const DemoLogins = IS_DEMO ? lazy(() => import("./DemoLogins")) : null;
 
+function statusMsg(st?: string): string | null {
+  if (st === "inactive") return "Seu acesso está desativado. Procure o administrador.";
+  if (st === "no_profile") return "Seu usuário não possui perfil de acesso configurado.";
+  if (st === "error") return "Não foi possível validar seu acesso. Verifique sua conexão e tente novamente.";
+  return null;
+}
+
 export default function Login() {
   const { signIn, status } = useAuth();
   const nav = useNavigate();
@@ -17,7 +24,9 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [errors, setErrors] = useState<{ email?: string; senha?: string }>({});
-  const [erro, setErro] = useState<string | null>(status === "inactive" ? "Seu acesso está desativado. Procure o administrador." : status === "no_profile" ? "Seu usuário não possui perfil de acesso configurado." : null);
+  const [erro, setErro] = useState<string | null>(() => statusMsg(status) ?? statusMsg(loc.state?.status));
+  // conta desativada ou sem perfil enquanto estava no app
+  useEffect(() => { const m = statusMsg(status); if (m) setErro(m); }, [status]);
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
@@ -33,8 +42,10 @@ export default function Login() {
     if (Object.keys(er).length) return;
     setBusy(true); setErro(null);
     try {
-      await signIn(email, senha);
+      const st = await signIn(email, senha);
       // o AuthProvider valida perfil/ativo; PublicOnly redireciona conforme o papel
+      const m = statusMsg(st);
+      if (m) { setErro(m); return; }
       const from = loc.state?.from;
       if (from && from !== "/login") nav(from, { replace: true });
     } catch (err) {

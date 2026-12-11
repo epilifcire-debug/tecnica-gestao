@@ -27,6 +27,8 @@ export interface CrudConfig {
   beforeSave?: (payload: Row, isNew: boolean, form: Row) => Row;
   extraActions?: (r: Row) => ReactNode;
   headerActions?: ReactNode;
+  /** Conteúdo logo abaixo do título (ex.: cartões de resumo). */
+  beforeList?: ReactNode;
   onRowClick?: (r: Row) => void;
   emptyText?: string;
   hideHeader?: boolean;
@@ -80,6 +82,7 @@ export function CrudPage(c: CrudConfig) {
       {c.hideHeader && c.canCreate !== false && (
         <div className="mb-3 flex justify-end"><Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({})}>Adicionar</Button></div>
       )}
+      {c.beforeList}
 
       <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         {c.filters && <Tabs value={tab} onChange={setTab} items={c.filters} />}

@@ -18,7 +18,7 @@ import type { FieldDef } from "@/components/crud/FormFields";
 
 const FIELDS: FieldDef[] = [
   { name: "nome", label: "Etapa", required: true, col: 2 },
-  { name: "ordem", label: "Ordem", type: "number", min: 0 },
+  { name: "ordem", label: "Ordem", type: "number", min: 0, emptyAs: 0 },
   { name: "peso", label: "Peso no andamento", type: "number", min: 0.1, hint: "Etapas mais pesadas contam mais no % geral.", required: true },
   { name: "inicio_previsto", label: "Início previsto", type: "date" },
   { name: "fim_previsto", label: "Fim previsto", type: "date", validate: (v, a) => (v && a.inicio_previsto && v < a.inicio_previsto ? "Deve ser após o início." : null) },

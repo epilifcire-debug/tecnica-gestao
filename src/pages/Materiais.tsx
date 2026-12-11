@@ -44,7 +44,7 @@ export default function Materiais() {
           { name: "nome", label: "Nome", required: true, col: 2 },
           { name: "unidade", label: "Unidade", type: "select", required: true, options: ["un", "saco", "m", "m²", "m³", "kg", "barra", "rolo", "lata", "caixa", "vb"].map((v) => ({ value: v, label: v })) },
           { name: "categoria", label: "Categoria" },
-          { name: "estoque_minimo", label: "Estoque mínimo", type: "number", min: 0 },
+          { name: "estoque_minimo", label: "Estoque mínimo", type: "number", min: 0, emptyAs: 0 },
           { name: "custo_unitario", label: "Custo unitário (R$)", type: "money" },
           { name: "fornecedor_id", label: "Fornecedor preferencial", type: "ref", ref: { table: "fornecedores" } },
         ]}

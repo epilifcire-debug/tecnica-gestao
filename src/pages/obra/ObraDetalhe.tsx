@@ -10,7 +10,7 @@ import { date, money, today } from "@/lib/format";
 import { Button } from "@/components/ui/Button";
 import { Tabs, Card } from "@/components/ui/Layout";
 import { Badge, Progress, Skeleton } from "@/components/ui/Feedback";
-import { ErrorState, NoPermission } from "@/components/ui/States";
+import { ErrorState, NotFoundState } from "@/components/ui/States";
 import { CrudForm } from "@/components/crud/CrudPage";
 import { ObraCover } from "@/components/ObraCover";
 import { OBRA_FIELDS } from "./obraConfig";
@@ -41,7 +41,7 @@ export default function ObraDetalhe() {
 
   if (q.isLoading) return <div className="space-y-4"><Skeleton className="h-48" /><Skeleton className="h-10 w-2/3" /><Skeleton className="h-64" /></div>;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  if (!q.data) return <NoPermission />;
+  if (!q.data) return <NotFoundState />;
   const o = q.data;
   const atrasada = o.status === "em_andamento" && !!o.previsao_termino && o.previsao_termino < today() && o.progresso < 100;
 

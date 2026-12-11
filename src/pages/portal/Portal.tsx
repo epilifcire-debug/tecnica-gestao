@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { NavLink, Route, Routes, useNavigate, Navigate, useParams, Link } from "react-router-dom";
 import clsx from "clsx";
-import { Bell, Building2, CircleDollarSign, FileText, LogOut, MessageCircle, Phone, Mail, ChevronRight } from "lucide-react";
+import { Building2, CircleDollarSign, FileText, LogOut, MessageCircle, Phone, Mail, ChevronRight } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
 import type { Obra, Row } from "@/data/types";
 import { LANC_STATUS, ORC_STATUS, LAUDO_STATUS } from "@/data/types";
@@ -11,7 +11,7 @@ import { date, digits, money, maskPhone, pad } from "@/lib/format";
 import { Logo } from "@/components/ui/Logo";
 import { Avatar, Badge, Progress, Skeleton, StatusBadge } from "@/components/ui/Feedback";
 import { Card } from "@/components/ui/Layout";
-import { Carregando, EmptyState, QueryView } from "@/components/ui/States";
+import { Carregando, EmptyState, QueryView, ErrorState } from "@/components/ui/States";
 import { useConfirm } from "@/components/ui/Modal";
 import { ObraCover } from "@/components/ObraCover";
 import { Signature } from "@/components/layout/Signature";
@@ -103,11 +103,11 @@ function ObraPortal({ obraId, hello }: { obraId?: string; hello?: string }) {
       <section className="card overflow-hidden">
         <div className="relative h-40"><ObraCover o={o} className="absolute inset-0 h-full w-full" /><div className="absolute inset-0 bg-gradient-to-t from-surface to-transparent" /></div>
         <div className="p-4">
-          <div className="flex items-start justify-between gap-2"><h1 className="text-xl font-bold">{o.nome}</h1><Bell className="h-5 w-5 text-muted" /></div>
+          <h1 className="text-xl font-bold">{o.nome}</h1>
           <p className="text-sm text-muted">{Math.round(o.progresso)}% concluída</p>
           <Progress value={o.progresso} className="mt-2 h-2" />
           <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-            <div><p className="text-xs text-muted">Prazo</p><p>{date(o.data_inicio)} – {date(o.previsao_termino)}</p></div>
+            <div><p className="text-xs text-muted">Prazo</p><p>{o.data_inicio || o.previsao_termino ? `${date(o.data_inicio)} – ${date(o.previsao_termino)}` : "A definir"}</p></div>
             <div><p className="text-xs text-muted">Responsável</p><p>{o.responsavel?.nome ?? "Técnica Engenharia"}</p></div>
           </div>
         </div>
@@ -179,7 +179,9 @@ function Contato() {
     <div className="space-y-4 animate-fade-up">
       <h1 className="text-2xl font-bold">Fale com a Técnica</h1>
       <Card>
-        {!c ? <Skeleton className="h-24" /> : (
+        {cfg.isLoading ? <Skeleton className="h-24" /> : cfg.isError ? <ErrorState error={cfg.error} onRetry={() => cfg.refetch()} /> : !c || (!c.telefone && !c.email) ? (
+          <p className="text-sm text-muted">Os canais de contato ainda estão sendo cadastrados. Enquanto isso, fale com {c?.nome_fantasia ? `a ${c.nome_fantasia}` : "a Técnica"} pelo responsável da sua obra.</p>
+        ) : (
           <div className="grid gap-2">
             {c.telefone && <a href={`https://wa.me/55${digits(c.telefone)}`} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-xl border border-line p-3.5 hover:border-pearl/50"><MessageCircle className="h-5 w-5 text-ok" /><span className="flex-1">WhatsApp</span><span className="text-sm text-muted">{maskPhone(c.telefone)}</span></a>}
             {c.telefone && <a href={`tel:+55${digits(c.telefone)}`} className="flex items-center gap-3 rounded-xl border border-line p-3.5 hover:border-pearl/50"><Phone className="h-5 w-5 text-pearl" /><span className="flex-1">Ligar</span></a>}

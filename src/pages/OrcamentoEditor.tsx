@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input, Select, Switch, Textarea } from "@/components/ui/Form";
 import { Card } from "@/components/ui/Layout";
 import { Skeleton, StatusBadge } from "@/components/ui/Feedback";
-import { ErrorState, NoPermission } from "@/components/ui/States";
+import { ErrorState, NotFoundState } from "@/components/ui/States";
 import { Modal, useConfirm } from "@/components/ui/Modal";
 
 interface Item { id?: string; descricao: string; unidade: string; quantidade: string; valor_unitario: string }
@@ -36,6 +36,7 @@ export default function OrcamentoEditor() {
   const [busy, setBusy] = useState<string | null>(null);
   const [aprovar, setAprovar] = useState(false);
   const [criarObra, setCriarObra] = useState(true);
+  const [dirty, setDirty] = useState(false); // alterações ainda não salvas
 
   useEffect(() => {
     if (orc.data) setHead({ ...orc.data, desconto: Number(orc.data.desconto) ? Number(orc.data.desconto).toLocaleString("pt-BR", { minimumFractionDigits: 2 }) : "", obra_id: orc.data.obra_id ?? "", validade: orc.data.validade ?? "", condicoes: orc.data.condicoes ?? "", observacoes: orc.data.observacoes ?? "" });
@@ -49,9 +50,33 @@ export default function OrcamentoEditor() {
   const desconto = parseMoney(String(head.desconto || "0"));
   const total = Math.max(subtotal - desconto, 0);
 
+  // avisa antes de sair com alterações não salvas (fechar aba, menu ou link interno)
+  useEffect(() => {
+    if (!dirty) return;
+    const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || (a.target && a.target !== "_self")) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
+      e.preventDefault(); e.stopPropagation();
+      void sair(url.pathname + url.search);
+    };
+    window.addEventListener("beforeunload", onUnload);
+    document.addEventListener("click", onClick, true);
+    return () => { window.removeEventListener("beforeunload", onUnload); document.removeEventListener("click", onClick, true); };
+  }); // re-registra a cada render para usar o estado atual
+
+  const sair = async (to: string) => {
+    if (dirty && !(await confirm({ title: "Sair sem salvar?", text: "As alterações deste orçamento ainda não foram salvas e serão perdidas.", confirm: "Sair sem salvar", danger: true }))) return;
+    setDirty(false);
+    nav(to);
+  };
+
   if (!isNew && orc.isLoading) return <Skeleton className="h-96" />;
   if (orc.isError) return <ErrorState error={orc.error} />;
-  if (!isNew && !orc.data) return <NoPermission />;
+  if (!isNew && !orc.data) return <NotFoundState />;
 
   const setI = (n: number, k: keyof Item, v: string) => setItens((s) => s.map((x, i) => (i === n ? { ...x, [k]: v } : x)));
   const valida = () => {
@@ -63,6 +88,7 @@ export default function OrcamentoEditor() {
     itens.forEach((i, n) => {
       if (!i.descricao.trim()) e[`d${n}`] = "Descreva o serviço.";
       if (!(Number(i.quantidade.replace(",", ".")) > 0)) e[`q${n}`] = "Qtd. > 0";
+      if (!(parseMoney(i.valor_unitario) > 0)) e[`v${n}`] = "Informe o valor.";
     });
     if (!itens.length) e.itens = "Adicione ao menos um item.";
     setErr(e);
@@ -82,6 +108,7 @@ export default function OrcamentoEditor() {
         if (i.id) await api().update("orcamento_itens", i.id, p); else await api().insert("orcamento_itens", { ...p, orcamento_id: o.id });
       }
       setRemoved([]);
+      setDirty(false);
       qc.invalidateQueries({ queryKey: ["orcamentos"] }); qc.invalidateQueries({ queryKey: ["orcamento_itens"] }); qc.invalidateQueries({ queryKey: ["rpc"] });
       toast.success(novoStatus === "enviado" ? "Orçamento marcado como enviado." : "Orçamento salvo.");
       if (isNew) nav(`/orcamentos/${o.id}`, { replace: true });
@@ -128,7 +155,7 @@ export default function OrcamentoEditor() {
 
   return (
     <div className="mx-auto max-w-5xl animate-fade-up">
-      <button onClick={() => nav("/orcamentos")} className="mb-3 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Orçamentos</button>
+      <button onClick={() => void sair("/orcamentos")} className="mb-3 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Orçamentos</button>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="eyebrow">Comercial</p>
@@ -137,7 +164,7 @@ export default function OrcamentoEditor() {
         {!isNew && <StatusBadge map={ORC_STATUS} value={orc.data!.status} />}
       </div>
 
-      <fieldset disabled={locked || !!busy} className="space-y-4">
+      <fieldset disabled={locked || !!busy} className="space-y-4" onChange={() => setDirty(true)}>
         <Card>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Título / objeto" required error={err.titulo} className="sm:col-span-2" htmlFor="t"><Input id="t" value={head.titulo} invalid={!!err.titulo} onChange={(e) => setHead({ ...head, titulo: e.target.value })} placeholder="Ex.: Reforma de cozinha" /></Field>
@@ -147,7 +174,7 @@ export default function OrcamentoEditor() {
           </div>
         </Card>
 
-        <Card title="Serviços" action={!locked && <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setItens((s) => [...s, { descricao: "", unidade: "un", quantidade: "1", valor_unitario: "" }])}>Item</Button>}>
+        <Card title="Serviços" action={!locked && <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => { setItens((s) => [...s, { descricao: "", unidade: "un", quantidade: "1", valor_unitario: "" }]); setDirty(true); }}>Item</Button>}>
           {err.itens && <p className="mb-2 text-sm text-red-300">{err.itens}</p>}
           <div className="hidden grid-cols-[1fr_80px_90px_130px_120px_40px] gap-2 pb-2 text-[12px] uppercase tracking-wider text-muted md:grid"><span>Serviço</span><span>Un.</span><span>Qtd.</span><span>Valor unit.</span><span className="text-right">Subtotal</span><span /></div>
           <ul className="space-y-3 md:space-y-2">
@@ -158,10 +185,10 @@ export default function OrcamentoEditor() {
                   <div className="col-span-2 md:col-span-1"><Input aria-label="Serviço" placeholder="Descrição do serviço" value={i.descricao} invalid={!!err[`d${n}`]} onChange={(e) => setI(n, "descricao", e.target.value)} />{err[`d${n}`] && <p className="mt-1 text-xs text-red-300">{err[`d${n}`]}</p>}</div>
                   <Select aria-label="Unidade" value={i.unidade} onChange={(e) => setI(n, "unidade", e.target.value)} options={UNIDADES} />
                   <Input aria-label="Quantidade" inputMode="decimal" value={i.quantidade} invalid={!!err[`q${n}`]} onChange={(e) => setI(n, "quantidade", e.target.value.replace(/[^\d,.]/g, ""))} />
-                  <Input aria-label="Valor unitário" inputMode="numeric" placeholder="0,00" value={i.valor_unitario} onChange={(e) => setI(n, "valor_unitario", maskMoneyInput(e.target.value))} />
+                  <div><Input aria-label="Valor unitário" inputMode="numeric" placeholder="0,00" value={i.valor_unitario} invalid={!!err[`v${n}`]} onChange={(e) => setI(n, "valor_unitario", maskMoneyInput(e.target.value))} />{err[`v${n}`] && <p className="mt-1 text-xs text-red-300">{err[`v${n}`]}</p>}</div>
                   <p className="flex h-11 items-center justify-end font-semibold tabular-nums">{money(st)}</p>
                   {!locked && <button type="button" aria-label="Remover item" className="col-start-2 row-start-1 grid h-11 w-10 place-items-center justify-self-end rounded-lg text-muted hover:text-red-300 md:col-start-auto md:row-start-auto"
-                    onClick={() => { if (i.id) setRemoved((r) => [...r, i.id!]); setItens((s) => s.filter((_, k) => k !== n)); }}><Trash2 className="h-4 w-4" /></button>}
+                    onClick={() => { if (i.id) setRemoved((r) => [...r, i.id!]); setItens((s) => s.filter((_, k) => k !== n)); setDirty(true); }}><Trash2 className="h-4 w-4" /></button>}
                 </li>
               );
             })}

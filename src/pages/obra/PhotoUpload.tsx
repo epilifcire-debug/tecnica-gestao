@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/data/api";
 import { compressImage } from "@/lib/pdf";
-import { friendlyError } from "@/lib/errors";
+import { friendlyError, UserError } from "@/lib/errors";
 import { today } from "@/lib/format";
 import { Button } from "@/components/ui/Button";
 
@@ -24,7 +24,7 @@ export function PhotoUpload({ obraId, rdoId, data, label = "Adicionar fotos", va
       setBusy(`${i + 1}/${list.length}`);
       try {
         const blob = await compressImage(list[i]);
-        if (blob.size > MAX) throw new Error("Foto acima de 20 MB.");
+        if (blob.size > MAX) throw new UserError("Foto acima de 20 MB.");
         const path = `${obraId}/fotos/${data ?? today()}-${crypto.randomUUID()}.jpg`;
         await api().upload("obras", path, blob);
         try {

@@ -8,7 +8,7 @@ import { isGestor } from "@/auth/permissions";
 import { api } from "@/data/api";
 import type { Obra, Row } from "@/data/types";
 import { CLIMA } from "@/data/types";
-import { useGet, useList } from "@/lib/hooks";
+import { isUuid, useGet, useList } from "@/lib/hooks";
 import { date, today } from "@/lib/format";
 import { friendlyError } from "@/lib/errors";
 import { resolveDemoUrl } from "@/lib/demoArt";
@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input, Select, Switch, Textarea } from "@/components/ui/Form";
 import { Card } from "@/components/ui/Layout";
 import { Skeleton } from "@/components/ui/Feedback";
-import { ErrorState, NoPermission } from "@/components/ui/States";
+import { ErrorState, NotFoundState } from "@/components/ui/States";
 import { useConfirm } from "@/components/ui/Modal";
 import { PhotoUpload } from "./PhotoUpload";
 import { Thumb } from "./FotosTab";
@@ -33,7 +33,7 @@ export default function RdoForm() {
   const { role, userId } = useAuth();
   const obra = useGet<Obra>("obras", obraId);
   const rdo = useGet<Row>("rdos", isNew ? undefined : rdoId, ["autor"]);
-  const fotos = useList<Row>("obra_fotos", { eq: { rdo_id: rdoId } }, !isNew);
+  const fotos = useList<Row>("obra_fotos", { eq: { rdo_id: rdoId } }, !isNew && isUuid(rdoId));
   const [v, setV] = useState<Row>(EMPTY);
   const [err, setErr] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -44,8 +44,9 @@ export default function RdoForm() {
   const set = (k: string, x: unknown) => { setV((s) => ({ ...s, [k]: x })); setErr((e) => ({ ...e, [k]: "" })); };
 
   if (obra.isLoading || (!isNew && rdo.isLoading)) return <Skeleton className="h-96" />;
-  if (obra.isError) return <ErrorState error={obra.error} />;
-  if (!obra.data || (!isNew && !rdo.data)) return <NoPermission />;
+  if (obra.isError) return <ErrorState error={obra.error} onRetry={() => obra.refetch()} />;
+  if (!isNew && rdo.isError) return <ErrorState error={rdo.error} onRetry={() => rdo.refetch()} />;
+  if (!obra.data || (!isNew && !rdo.data) || (!isNew && rdo.data?.obra_id !== obra.data.id)) return <NotFoundState />;
 
   const save = async (e?: React.FormEvent) => {
     e?.preventDefault();

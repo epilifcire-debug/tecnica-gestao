@@ -6,7 +6,7 @@ import type { Obra, Row } from "@/data/types";
 import { useAuth } from "@/auth/AuthProvider";
 import { isGestor } from "@/auth/permissions";
 import { useList, useSave } from "@/lib/hooks";
-import { friendlyError } from "@/lib/errors";
+import { friendlyError, UserError } from "@/lib/errors";
 import { date, maskCpfCnpj, money, today } from "@/lib/format";
 import { OC_PAG_LABEL, OC_SITUACAO, ocNumero, ocPagamentos, resumoCustos } from "@/lib/oc";
 import { Button } from "@/components/ui/Button";
@@ -178,10 +178,10 @@ function OcModal({ obra, oc, pags, ass, onClose, onCreated }: { obra: Obra; oc: 
   const p = oc ? ocPagamentos(oc, pags) : null;
 
   const salvar = useSave(async () => {
-    if (String(f.fornecedor_nome ?? "").trim().length < 2) throw new Error("Informe o fornecedor.");
-    if (!String(f.objeto ?? "").trim()) throw new Error("Informe o objeto da compra (resumo).");
+    if (String(f.fornecedor_nome ?? "").trim().length < 2) throw new UserError("Informe o fornecedor.");
+    if (!String(f.objeto ?? "").trim()) throw new UserError("Informe o objeto da compra (resumo).");
     const validos = itens.filter((i) => i.descricao.trim());
-    if (f.situacao === "emitida" && (!validos.length || validos.some((i) => num(i.quantidade) <= 0))) throw new Error("Uma OC emitida precisa de itens com quantidade.");
+    if (f.situacao === "emitida" && (!validos.length || validos.some((i) => num(i.quantidade) <= 0))) throw new UserError("Uma OC emitida precisa de itens com quantidade.");
     const base = ["fornecedor_nome", "objeto", "data_emissao", "data_compra", "solicitante", "forma_pagamento", "dados_pagamento", "local_utilizacao",
       "prazo_entrega", "recebido_em", "status_pagamento", "nf_numero", "condicoes", "observacoes", "situacao"];
     const row: Row = Object.fromEntries(base.map((k) => [k, f[k] === "" ? null : f[k] ?? null]));
@@ -368,10 +368,10 @@ function PagamentoModal({ oc, obraId, saldo, onClose }: { oc: Row; obraId: strin
   const [arq, setArq] = useState<File | null>(null);
   const salvar = useSave(async () => {
     const v = num(valor);
-    if (v <= 0) throw new Error("Informe o valor pago.");
+    if (v <= 0) throw new UserError("Informe o valor pago.");
     let path: string | null = null;
     if (arq) {
-      if (arq.size > 10 * 1024 * 1024) throw new Error("Comprovante com mais de 10 MB.");
+      if (arq.size > 10 * 1024 * 1024) throw new UserError("Comprovante com mais de 10 MB.");
       path = `${obraId}/oc/${oc.id}/${Date.now()}-${arq.name.replace(/[^\w.-]+/g, "_")}`;
       await api().upload("obras", path, arq);
     }

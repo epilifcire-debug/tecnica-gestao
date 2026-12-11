@@ -2,6 +2,7 @@ import type { Api, ListOpts } from "./api";
 import type { Role, Row } from "./types";
 import { selectString } from "./schema";
 import { supabase } from "@/lib/supabase";
+import { UserError } from "@/lib/errors";
 
 function applyFilters(q: any, o: ListOpts = {}) {
   for (const [k, v] of Object.entries(o.eq ?? {})) q = q.eq(k, v);
@@ -60,7 +61,7 @@ export const supabaseApi: Api = {
       const ctx: any = (error as any).context;
       try {
         const j = ctx && typeof ctx.json === "function" ? await ctx.json() : null;
-        if (j?.error) throw new Error(j.error);
+        if (j?.error) throw new UserError(String(j.error));
       } catch (e) {
         if (e instanceof Error && e.message) throw e;
       }
@@ -103,7 +104,13 @@ export const supabaseApi: Api = {
     // aceita nome de usuário OU e-mail
     let email = login.trim().toLowerCase();
     if (!email.includes("@")) {
-      const { data, error: e } = await supabase().rpc("login_email", { p_login: email });
+      // o banco só devolve o e-mail de acesso quando a senha confere (não expõe e-mails)
+      let r = await supabase().rpc("login_email", { p_login: email, p_senha: password });
+      if (r.error && (r.error.code === "PGRST202" || /could not find the function/i.test(r.error.message))) {
+        // compatibilidade enquanto a migração 20261211000200_login_seguro não for aplicada
+        r = await supabase().rpc("login_email", { p_login: email });
+      }
+      const { data, error: e } = r;
       if (e) throw e;
       if (!data) throw new Error("Invalid login credentials");
       email = data as string;

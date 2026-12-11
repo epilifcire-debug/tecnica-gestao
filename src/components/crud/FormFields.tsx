@@ -2,10 +2,10 @@ import { useMemo } from "react";
 import type { ListOpts } from "@/data/api";
 import type { Row } from "@/data/types";
 import { useList } from "@/lib/hooks";
-import { Field, Input, Select, Switch, Textarea } from "@/components/ui/Form";
+import { Field, Input, PasswordInput, Select, Switch, Textarea } from "@/components/ui/Form";
 import { digits, maskCpfCnpj, maskMoneyInput, maskPhone, maskCep, parseMoney, validCnpj, validCpf, validEmail } from "@/lib/format";
 
-export type FieldType = "text" | "email" | "tel" | "doc" | "cep" | "money" | "number" | "date" | "datetime" | "select" | "ref" | "textarea" | "switch";
+export type FieldType = "text" | "password" | "email" | "tel" | "doc" | "cep" | "money" | "number" | "date" | "datetime" | "select" | "ref" | "textarea" | "switch";
 export interface FieldDef {
   name: string; label: string; type?: FieldType; required?: boolean; placeholder?: string; hint?: string;
   options?: { value: string; label: string }[];
@@ -15,6 +15,8 @@ export interface FieldDef {
   disabled?: (v: Row) => boolean;
   validate?: (value: any, all: Row) => string | null;
   min?: number; max?: number; step?: string;
+  /** Valor gravado quando o campo opcional fica vazio (ex.: 0 em coluna numérica obrigatória no banco). */
+  emptyAs?: unknown;
 }
 
 /** Converte valor do banco → valor do formulário */
@@ -40,8 +42,8 @@ export function toPayload(fields: FieldDef[], v: Row): Row {
     let x = v[f.name];
     if (typeof x === "string") x = x.trim();
     switch (f.type) {
-      case "money": x = x === "" ? null : parseMoney(String(x)); break;
-      case "number": x = x === "" ? null : Number(String(x).replace(",", ".")); break;
+      case "money": x = x === "" || x == null ? (f.emptyAs ?? null) : parseMoney(String(x)); break;
+      case "number": x = x === "" || x == null ? (f.emptyAs ?? null) : Number(String(x).replace(",", ".")); break;
       case "tel": case "doc": case "cep": x = digits(String(x ?? "")) || null; break;
       case "datetime": x = x ? new Date(x).toISOString() : null; break;
       case "switch": x = !!x; break;
@@ -107,6 +109,7 @@ export function FormGrid({ fields, values, errors, onChange }: { fields: FieldDe
           case "number": input = <Input {...common} inputMode="decimal" type="number" step={f.step ?? "any"} min={f.min} max={f.max} value={v} onChange={(e) => onChange(f.name, e.target.value)} />; break;
           case "date": input = <Input {...common} type="date" value={v} onChange={(e) => onChange(f.name, e.target.value)} />; break;
           case "datetime": input = <Input {...common} type="datetime-local" value={v} onChange={(e) => onChange(f.name, e.target.value)} />; break;
+          case "password": input = <PasswordInput {...common} autoComplete="new-password" value={v} onChange={(e) => onChange(f.name, e.target.value)} />; break;
           case "email": input = <Input {...common} type="email" inputMode="email" autoComplete="email" value={v} onChange={(e) => onChange(f.name, e.target.value)} />; break;
           default: input = <Input {...common} value={v} onChange={(e) => onChange(f.name, e.target.value)} />;
         }

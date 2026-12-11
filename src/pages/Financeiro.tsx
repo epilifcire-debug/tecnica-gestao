@@ -37,8 +37,8 @@ export default function Financeiro() {
   const obraParam = params.get("obra");
   const d = r.data;
 
-  return (
-    <div>
+  const resumo = (
+    <>
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
         {[
           ["Recebido no mês", d?.recebido, "text-ok"], ["Gastos no mês", d?.gastos, "text-red-400"], ["Saldo do mês", d?.saldo, (d?.saldo ?? 0) < 0 ? "text-red-400" : "text-pearl-soft"],
@@ -52,7 +52,13 @@ export default function Financeiro() {
       </div>
       {d && d.receber_vencido > 0 && <p className="mb-4 rounded-xl border border-bad/30 bg-bad/10 px-4 py-2.5 text-sm text-red-200">Há <strong>{money(d.receber_vencido)}</strong> em recebimentos vencidos. Filtre “Contas a receber” para cobrar.</p>}
 
+    </>
+  );
+
+  return (
+    <div>
       <CrudPage table="lancamentos" singular="Lançamento" title="Financeiro" eyebrow="Gestão financeira" subtitle="Entradas, despesas, contas a receber e a pagar."
+        beforeList={resumo}
         headerActions={<Button variant="secondary" icon={<Layers className="h-4 w-4" />} onClick={() => setParc(true)}>Gerar parcelas</Button>}
         embed={["obra", "cliente", "fornecedor"]} order={[{ col: "vencimento", asc: false }]} searchCols={["descricao", "categoria"]}
         baseOpts={obraParam ? { eq: { obra_id: obraParam } } : undefined}

@@ -5,7 +5,7 @@ import { api } from "@/data/api";
 import type { Profile, Role } from "@/data/types";
 import { friendlyError } from "@/lib/errors";
 
-type Status = "loading" | "anon" | "ready" | "inactive" | "no_profile";
+export type Status = "loading" | "anon" | "ready" | "inactive" | "no_profile" | "error";
 
 interface AuthCtx {
   status: Status;
@@ -13,7 +13,8 @@ interface AuthCtx {
   profile: Profile | null;
   role: Role | null;
   recovery: boolean;
-  signIn(email: string, password: string): Promise<void>;
+  /** Entra e devolve como ficou o acesso (ex.: "inactive" se a conta estiver desativada). */
+  signIn(email: string, password: string): Promise<Status>;
   signOut(reason?: string): Promise<void>;
   refresh(): Promise<void>;
 }
@@ -33,15 +34,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfile(null); setRole(null); setUserId(null); roleRef.current = null;
   }, [qc]);
 
-  const loadAccess = useCallback(async (uid: string) => {
+  const loadAccess = useCallback(async (uid: string): Promise<Status> => {
     try {
       const { profile: p, role: r } = await api().loadAccess(uid);
-      if (!p || !r) { setStatus("no_profile"); return; }
+      if (!p || !r) { setStatus("no_profile"); return "no_profile"; }
       if (!p.ativo) {
         await api().signOut();
         clearLocal();
         setStatus("inactive");
-        return;
+        return "inactive";
       }
       if (roleRef.current && roleRef.current !== r) {
         qc.clear(); // papel mudou: descarta dados carregados com a permissão anterior
@@ -49,17 +50,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       roleRef.current = r;
       setProfile(p as Profile); setRole(r); setUserId(uid); setStatus("ready");
+      return "ready";
     } catch (e) {
       toast.error(friendlyError(e, "Não foi possível validar seu acesso."));
-      setStatus((s) => (s === "loading" ? "no_profile" : s));
+      setStatus((s) => (s === "loading" ? "error" : s));
+      return "error";
     }
   }, [clearLocal, qc]);
 
   useEffect(() => {
     let alive = true;
-    api().getSession().then((s) => {
+    // sem rede a sessão pode não responder: depois de 15 s mostra a tela de erro com "Tentar novamente"
+    const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 15_000));
+    Promise.race([api().getSession(), timeout]).then((s) => {
       if (!alive) return;
       if (s.user) loadAccess(s.user.id); else setStatus("anon");
+    }).catch(() => {
+      if (alive) setStatus((st) => (st === "loading" ? "error" : st));
     });
     const off = api().onAuthChange((s, event) => {
       if (event === "PASSWORD_RECOVERY") setRecovery(true);
@@ -80,7 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async signIn(email, password) {
       await api().signIn(email, password);
       const s = await api().getSession();
-      if (s.user) await loadAccess(s.user.id);
+      return s.user ? await loadAccess(s.user.id) : "anon";
     },
     async signOut(reason) {
       await api().signOut();

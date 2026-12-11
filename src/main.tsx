@@ -14,6 +14,7 @@ import { ConfirmProvider } from "./components/ui/Modal";
 import { App } from "./App";
 import { ConfigMissing } from "./pages/auth/ConfigMissing";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ErrorScreen } from "./components/ErrorScreen";
 
 const qc = new QueryClient({
   defaultOptions: {
@@ -50,5 +51,8 @@ if (!CONFIG_OK) {
         </ErrorBoundary>
       </React.StrictMode>,
     );
+  }).catch((e) => {
+    // falha ao baixar o código do app (rede caiu ou versão nova publicada): tela de erro em vez de tela branca
+    root.render(<ErrorScreen kind={navigator.onLine ? "erro" : "offline"} detalhe={String(e?.message ?? e)} />);
   });
 }

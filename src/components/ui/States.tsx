@@ -33,6 +33,11 @@ export function NoPermission() {
   return <ErrorScreen kind="sem_permissao" full={false} />;
 }
 
+/** Registro que não existe (ou que o perfil não enxerga): mesma página 404 do app. */
+export function NotFoundState() {
+  return <ErrorScreen kind="404" full={false} />;
+}
+
 export function ListSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div className="space-y-2.5">

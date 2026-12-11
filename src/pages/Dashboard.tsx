@@ -93,7 +93,7 @@ export default function Dashboard() {
               <Kpi loading={!d} to="/financeiro?aba=receber" tone="info" icon={<FileText className="h-6 w-6" />} label="A receber" value={money(d?.a_receber)} delta={d && variation(d.a_receber, d.a_receber_ant)} />
             </>}
             {!gestor && <>
-              <Kpi loading={!d} to="/tarefas?filtro=vencidas" tone="bad" icon={<ListChecks className="h-6 w-6" />} label="Tarefas vencidas" value={d?.tarefas_vencidas ?? 0} />
+              <Kpi loading={!d} to="/tarefas?filtro=vencidas" tone={(d?.tarefas_vencidas ?? 0) > 0 ? "bad" : "pearl"} icon={<ListChecks className="h-6 w-6" />} label="Tarefas vencidas" value={d?.tarefas_vencidas ?? 0} />
               <Kpi loading={!d} to="/vistorias" tone="violet" icon={<ClipboardCheck className="h-6 w-6" />} label="Vistorias pendentes" value={d?.vistorias_pendentes ?? 0} />
               <Kpi loading={!d} to="/laudos" tone="ok" icon={<FileBadge2 className="h-6 w-6" />} label="Laudos pendentes" value={d?.laudos_pendentes ?? 0} />
             </>}
@@ -104,7 +104,7 @@ export default function Dashboard() {
             <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 2xl:grid-cols-6">
               <Mini loading={!d} tone="violet" icon={<Users className="h-5 w-5" />} n={d?.clientes} label="Clientes cadastrados" to="/clientes" link="Ver clientes" />
               <Mini loading={!d} tone="warn" icon={<Clock className="h-5 w-5" />} n={d?.obras_atrasadas} label="Obras atrasadas" to="/obras?filtro=atrasadas" link="Ver obras" />
-              <Mini loading={!d} tone="bad" icon={<ListChecks className="h-5 w-5" />} n={d?.tarefas_vencidas} label="Tarefas vencidas" to="/tarefas?filtro=vencidas" link="Ver tarefas" />
+              <Mini loading={!d} tone={(d?.tarefas_vencidas ?? 0) > 0 ? "bad" : "pearl"} icon={<ListChecks className="h-5 w-5" />} n={d?.tarefas_vencidas} label="Tarefas vencidas" to="/tarefas?filtro=vencidas" link="Ver tarefas" />
               <Mini loading={!d} tone="info" icon={<FileText className="h-5 w-5" />} n={d?.orcamentos_pendentes} label="Orçamentos pendentes" to="/orcamentos?status=enviado" link="Ver orçamentos" />
               <Mini loading={!d} tone="violet" icon={<ClipboardCheck className="h-5 w-5" />} n={d?.vistorias_pendentes} label="Vistorias pendentes" to="/vistorias" link="Ver vistorias" />
               <Mini loading={!d} tone="ok" icon={<FileBadge2 className="h-5 w-5" />} n={d?.laudos_pendentes} label="Laudos pendentes" to="/laudos" link="Ver laudos" />
@@ -324,7 +324,7 @@ function ObrasDestaque() {
 
 function Alertas({ d }: { d?: Row }) {
   const rows: { n: number; label: string; hint: string; tone: IconTone; icon: React.ReactNode; to: string; strong?: boolean }[] = [
-    { n: d?.tarefas_vencidas ?? 0, label: "Tarefas vencidas", hint: "Requer atenção", tone: "bad", icon: <ListChecks className="h-3.5 w-3.5" />, to: "/tarefas?filtro=vencidas", strong: true },
+    { n: d?.tarefas_vencidas ?? 0, label: "Tarefas vencidas", hint: (d?.tarefas_vencidas ?? 0) > 0 ? "Requer atenção" : "Nenhuma", tone: (d?.tarefas_vencidas ?? 0) > 0 ? "bad" : "pearl", icon: <ListChecks className="h-3.5 w-3.5" />, to: "/tarefas?filtro=vencidas", strong: (d?.tarefas_vencidas ?? 0) > 0 },
     { n: d?.obras_atrasadas ?? 0, label: "Obras atrasadas", hint: "Revisar cronograma", tone: "warn", icon: <TriangleAlert className="h-3.5 w-3.5" />, to: "/obras?filtro=atrasadas" },
     { n: d?.orcamentos_pendentes ?? 0, label: "Orçamentos pendentes", hint: "Aguardando retorno", tone: "info", icon: <FileText className="h-3.5 w-3.5" />, to: "/orcamentos?status=enviado" },
     { n: d?.vistorias_pendentes ?? 0, label: "Vistorias pendentes", hint: "Programar", tone: "violet", icon: <ClipboardCheck className="h-3.5 w-3.5" />, to: "/vistorias" },
