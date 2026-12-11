@@ -20,11 +20,12 @@ import { FotosTab } from "./FotosTab";
 import { FinanceiroObraTab } from "./FinanceiroObraTab";
 import { DocsTab } from "./DocsTab";
 import { EquipeTab } from "./EquipeTab";
+import { ComprasTab } from "./ComprasTab";
 import TarefasObra from "../Tarefas";
 import { AcessoClienteModal } from "./AcessoClienteModal";
 import { KeyRound } from "lucide-react";
 
-type T = "resumo" | "cronograma" | "rdo" | "fotos" | "tarefas" | "financeiro" | "docs" | "equipe";
+type T = "resumo" | "cronograma" | "rdo" | "fotos" | "tarefas" | "financeiro" | "compras" | "docs" | "equipe";
 
 export default function ObraDetalhe() {
   const { id } = useParams();
@@ -47,7 +48,7 @@ export default function ObraDetalhe() {
   const tabs: { value: T; label: string }[] = [
     { value: "resumo", label: "Resumo" }, { value: "cronograma", label: "Cronograma" }, { value: "rdo", label: "RDO" },
     { value: "fotos", label: "Fotos" }, { value: "tarefas", label: "Tarefas" },
-    ...(gestor ? [{ value: "financeiro" as T, label: "Financeiro" }] : []),
+    ...(gestor ? [{ value: "financeiro" as T, label: "Financeiro" }, { value: "compras" as T, label: "Compras (OC)" }] : []),
     { value: "docs", label: "Documentos" }, { value: "equipe", label: "Equipe" },
   ];
 
@@ -85,6 +86,7 @@ export default function ObraDetalhe() {
       {tab === "fotos" && <FotosTab obra={o} />}
       {tab === "tarefas" && <TarefasObra obraId={o.id} />}
       {tab === "financeiro" && gestor && <FinanceiroObraTab obra={o} />}
+      {tab === "compras" && gestor && <ComprasTab obra={o} />}
       {tab === "docs" && <DocsTab obra={o} />}
       {tab === "equipe" && <EquipeTab obra={o} />}
 

@@ -49,6 +49,7 @@ export const RELATIONS: Record<string, Record<string, Rel>> = {
   documentos: { obra: { table: "obras", fk: "obra_id", cols: "id,nome" }, autor: { table: "profiles", fk: "autor_id", cols: "id,nome" } },
   obra_usuarios: { usuario: { table: "profiles", fk: "user_id", cols: "id,nome,cargo,email" } },
   obra_equipe: { funcionario: { table: "funcionarios", fk: "funcionario_id", cols: "id,nome,funcao,telefone" } },
+  ordens_compra: { obra: { table: "obras", fk: "obra_id", cols: "id,nome,cliente_id" } },
   profiles: { cliente: { table: "clientes", fk: "cliente_id", cols: "id,nome" } },
 };
 

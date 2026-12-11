@@ -6,6 +6,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import type { Obra, Row } from "@/data/types";
 import { LANC_STATUS, ORC_STATUS, LAUDO_STATUS } from "@/data/types";
 import { useList, useGet } from "@/lib/hooks";
+import { ComprasTab } from "../obra/ComprasTab";
 import { date, digits, money, maskPhone, pad } from "@/lib/format";
 import { Logo } from "@/components/ui/Logo";
 import { Avatar, Badge, Progress, Skeleton, StatusBadge } from "@/components/ui/Feedback";
@@ -91,7 +92,8 @@ function ObraPortal({ obraId, hello }: { obraId?: string; hello?: string }) {
   const rdos = useList<Row>("rdos", { eq: { obra_id: id }, order: [{ col: "data", asc: false }], limit: 6 });
   const etapas = useList<Row>("obra_etapas", { eq: { obra_id: id }, order: [{ col: "ordem" }] });
   const laudos = useList<Row>("laudos", { eq: { obra_id: id } });
-  const [aba, setAba] = useState<"resumo" | "fotos">("resumo");
+  const [aba, setAba] = useState<"resumo" | "fotos" | "compras">("resumo");
+  const ocs = useList<Row>("ordens_compra", { eq: { obra_id: id } });
   if (q.isLoading) return <Skeleton className="h-64" />;
   if (!q.data) return <EmptyState title="Obra não encontrada." />;
   const o = q.data;
@@ -110,8 +112,8 @@ function ObraPortal({ obraId, hello }: { obraId?: string; hello?: string }) {
           </div>
         </div>
       </section>
-      <div className="flex gap-2">{(["resumo", "fotos"] as const).map((t) => <button key={t} onClick={() => setAba(t)} className={clsx("chip", aba === t && "chip-active")}>{t === "resumo" ? "Atualizações" : "Fotos"}</button>)}</div>
-      {aba === "fotos" ? <FotosTab obra={o} readOnly /> : (
+      <div className="flex gap-2">{(["resumo", "fotos", ...(ocs.data?.length ? ["compras" as const] : [])] as const).map((t) => <button key={t} onClick={() => setAba(t)} className={clsx("chip", aba === t && "chip-active")}>{{ resumo: "Atualizações", fotos: "Fotos", compras: "Ordens de compra" }[t]}</button>)}</div>
+      {aba === "compras" ? <ComprasTab obra={o} portal /> : aba === "fotos" ? <FotosTab obra={o} readOnly /> : (
         <>
           <Card title="Últimas atualizações">
             <QueryView q={rdos} empty={<p className="text-sm text-muted">Ainda não há atualizações publicadas.</p>}>

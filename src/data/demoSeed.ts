@@ -19,6 +19,7 @@ export const DEMO_USERS = {
   colaborador: uid(2),
   cliente: uid(3),
   administrador: uid(4),
+  sindico: uid(6),
 };
 
 export function buildSeed(): Record<string, Row[]> {
@@ -29,6 +30,7 @@ export function buildSeed(): Record<string, Row[]> {
     { id: uid(104), tipo_pessoa: "PJ", nome: "Grupo Monte Verde", documento: "45723174000110", email: "obras@monteverde.com.br", telefone: "7930001122", endereco: "Rua do Comércio, 88", cidade: "Aracaju", uf: "SE", ativo: true },
     { id: uid(105), tipo_pessoa: "PF", nome: "João Oliveira", documento: "39053344705", email: "joao.oliveira@email.com", telefone: "79991234567", endereco: "Rua das Palmeiras, 302", cidade: "Aracaju", uf: "SE", ativo: true },
     { id: uid(106), tipo_pessoa: "PJ", nome: "Centro Empresarial Jardins S/A", documento: "04252011000110", email: "adm@cejardins.com.br", telefone: "7933445566", endereco: "Av. Jorge Amado, 1500", cidade: "Aracaju", uf: "SE", ativo: true },
+    { id: uid(107), tipo_pessoa: "PJ", nome: "Condomínio do Edifício Órion", documento: "00542301000147", email: "sindico.orion@email.com", telefone: "79991234567", endereco: "Rua Urquiza Leal, 840 — Grageru", cidade: "Aracaju", uf: "SE", ativo: true },
   ].map((c, i) => ({ ...c, created_at: ts(-200 + i * 20) }));
 
   const profiles = [
@@ -36,6 +38,7 @@ export function buildSeed(): Record<string, Row[]> {
     { id: DEMO_USERS.colaborador, username: "carlos", nome: "Eng. Carlos Mendes", email: "carlos@tecnica.eng.br", telefone: "79999991111", cargo: "Engenheiro Civil", ativo: true, cliente_id: null },
     { id: DEMO_USERS.cliente, username: "joao.silva", nome: "João da Silva", email: "joao.silva@email.com", telefone: "79999887766", cargo: null, ativo: true, cliente_id: uid(101) },
     { id: DEMO_USERS.administrador, username: "ana", nome: "Ana Paula Rocha", email: "ana@tecnica.eng.br", telefone: "79999992222", cargo: "Administrativo", ativo: true, cliente_id: null },
+    { id: DEMO_USERS.sindico, username: "orion", nome: "Síndico do Órion", email: "sindico.orion@email.com", telefone: "79991234567", cargo: "Síndico", ativo: true, cliente_id: uid(107) },
     { id: uid(5), username: "ricardo", nome: "Ricardo Lima", email: null, telefone: "79999993333", cargo: "Mestre de obras", ativo: false, cliente_id: null },
   ].map((p, i) => ({ ...p, avatar_url: null, created_at: ts(-300 + i * 30) }));
 
@@ -44,10 +47,11 @@ export function buildSeed(): Record<string, Row[]> {
     { user_id: DEMO_USERS.colaborador, role: "colaborador" },
     { user_id: DEMO_USERS.cliente, role: "cliente" },
     { user_id: DEMO_USERS.administrador, role: "administrador" },
+    { user_id: DEMO_USERS.sindico, role: "cliente" },
     { user_id: uid(5), role: "colaborador" },
   ];
 
-  const O = { silva: uid(201), jardins: uid(202), monte: uid(203), vista: uid(204), centro: uid(205), loja: uid(206), apt: uid(207), horizon: uid(208) };
+  const O = { silva: uid(201), jardins: uid(202), monte: uid(203), vista: uid(204), centro: uid(205), loja: uid(206), apt: uid(207), horizon: uid(208), orion: uid(209) };
   const obras = [
     { id: O.jardins, nome: "Residencial Jardins", cliente_id: uid(103), tipo: "Residencial multifamiliar", status: "em_andamento", endereco: "Av. Central, 500", data_inicio: d(-240), previsao_termino: d(120), valor_contratado: 1850000, capa: 1 },
     { id: O.monte, nome: "Edifício Monte Verde", cliente_id: uid(104), tipo: "Comercial", status: "em_andamento", endereco: "Rua do Comércio, 88", data_inicio: d(-150), previsao_termino: d(210), valor_contratado: 2400000, capa: 2 },
@@ -57,9 +61,10 @@ export function buildSeed(): Record<string, Row[]> {
     { id: O.loja, nome: "Loja Centro", cliente_id: uid(104), tipo: "Comercial", status: "em_andamento", endereco: "Rua do Comércio, 88", data_inicio: d(-120), previsao_termino: d(-6), valor_contratado: 145000, capa: 2 },
     { id: O.apt, nome: "Reforma Apt. 302", cliente_id: uid(105), tipo: "Reforma", status: "em_andamento", endereco: "Rua das Palmeiras, 302", data_inicio: d(-30), previsao_termino: d(-2), valor_contratado: 62000, capa: 3 },
     { id: O.horizon, nome: "Edifício Horizon", cliente_id: uid(102), tipo: "Residencial", status: "planejamento", endereco: "Av. Beira Mar, 1000", data_inicio: d(20), previsao_termino: d(400), valor_contratado: 0, capa: 1 },
+    { id: O.orion, nome: "Órion — reforma e ampliação da guarita", cliente_id: uid(107), tipo: "Reforma", status: "em_andamento", endereco: "Rua Urquiza Leal, 840 — Grageru", data_inicio: d(-40), previsao_termino: d(30), valor_contratado: 0, capa: 4 },
   ].map((o, i) => ({
     ...o, codigo: i + 1, responsavel_id: i % 2 === 0 ? DEMO_USERS.colaborador : DEMO_USERS.master, cidade: "Aracaju", uf: "SE",
-    area_m2: [3200, 5400, 7800, 9600, 180, 220, 95, 4100][i], data_conclusao: null, progresso: 0,
+    area_m2: [3200, 5400, 7800, 9600, 180, 220, 95, 4100, 60][i], data_conclusao: null, progresso: 0,
     capa_path: `demo://capa/${o.capa}`, descricao: null, created_at: ts(-260 + i * 25),
   }));
 
@@ -253,9 +258,49 @@ export function buildSeed(): Record<string, Row[]> {
     { id: uid(1701), material_id: uid(1000), obra_id: null, tipo: "entrada", quantidade: 100, custo_unitario: 38.9, observacao: "NF 1234", autor_id: DEMO_USERS.master, created_at: ts(-6) },
   ];
 
+
+  // Ordens de compra do Órion (Relatório de Custos 09/11 a 18/11/2026)
+  const OC = (n: number) => uid(3000 + n);
+  const condPadrao = "Fornecer os materiais conforme quantidades e valores desta OC.\nEntrega no local de utilização, conferida pelo responsável da obra.\nNota fiscal em nome do comprador, com CNPJ informado.";
+  const ocBase = [
+    [1, "Loja física", "", "fardamento", "2026-11-09", [["Fardamento da equipe", "un.", 1, 384]], "pendente", "Valor informado como pago em loja física; comprovante a anexar."],
+    [2, "Mercado Livre", "", "EPIs", "2026-11-09", [["EPIs (luvas, óculos, protetor auricular)", "kit", 1, 383.18]], "pendente", null],
+    [3, "Imprima", "", "impressão", "2026-11-10", [["Impressão de projetos", "verba", 1, 89.6]], "a_confirmar", null],
+    [4, "Globo Design", "", "pisos e rejunte", "2026-11-11", [["Piso porcelanato 60x60", "m²", 120, 112.5], ["Rejunte e argamassa", "verba", 1, 1204.83]], "faturado", "NF-e emitida; faturado com pagamento a confirmar."],
+    [5, "Imprima", "", "2 placas em PVC", "2026-11-12", [["Placa em PVC", "un.", 2, 98]], "pendente", null],
+    [6, "Premoltech", "", "piso intertravado", "2026-11-12", [["Piso intertravado", "m²", 160, 48]], "pendente", "Entrada de 50% paga; saldo na entrega."],
+    [7, "Premic", "", "chapins", "2026-11-13", [["Chapim pré-moldado", "un.", 25, 10]], "pendente", null],
+    [8, "VEM KI TEM", "", "itens de uso diário", "2026-11-14", [["Itens de uso diário da obra", "verba", 1, 272.22]], "pendente", "Pago; OC em preparação."],
+    [9, "Macarrão Entulhos", "", "4 caixas coletoras", "2026-11-17", [["Caixa coletora de entulho", "un.", 4, 330]], "a_confirmar", null],
+    [10, "O BLOCO MATERIAL DE CONSTRUÇÃO", "15586878000128", "areia e cimento; Bianco 18 L", "2026-11-18", [["Areia e cimento", "verba", 1, 470], ["Bianco 18 L", "un.", 1, 120]], "a_confirmar", null],
+  ] as const;
+  const ordens_compra: Row[] = ocBase.map(([n, forn, cnpj, obj, data, , st, obs]) => ({
+    id: OC(n), obra_id: O.orion, ano: 2026, numero: n, situacao: n === 8 ? "rascunho" : "emitida", fornecedor_nome: forn, fornecedor_cnpj: cnpj || null,
+    objeto: obj, data_emissao: data, data_compra: data, solicitante: "Eng.º Eduardo", forma_pagamento: n === 10 ? null : "Pix",
+    dados_pagamento: null, local_utilizacao: "Guarita do Condomínio do Edifício Órion", prazo_entrega: null, recebido_em: null,
+    status_pagamento: st, nf_numero: n === 4 ? "NF-e 4512" : null, condicoes: condPadrao, observacoes: obs, total: 0, created_at: `${data}T12:00:00Z`,
+  }));
+  ordens_compra.push(
+    { ...ordens_compra[0], id: OC(50), numero: null, situacao: "a_regularizar", fornecedor_nome: "LOCMAQ", fornecedor_cnpj: "01139388000179", objeto: "aluguel de marteletes", status_pagamento: "pendente", observacoes: "Data, valor, contrato de locação e pagamento a informar.", condicoes: null },
+    { ...ordens_compra[0], id: OC(51), numero: null, situacao: "a_regularizar", fornecedor_nome: "Ferreira Costa", fornecedor_cnpj: null, objeto: "cabo PP", status_pagamento: "pendente", observacoes: "Valor e nota fiscal a informar.", condicoes: null },
+  );
+  const oc_itens = ocBase.flatMap(([n, , , , , itens]) => itens.map(([descricao, unidade, quantidade, valor_unitario], k) => ({
+    id: uid(3100 + n * 10 + k), oc_id: OC(n), ordem: k, descricao, unidade, quantidade, valor_unitario,
+    subtotal: Math.round(quantidade * valor_unitario * 100) / 100, created_at: ts(-20),
+  })));
+  const oc_pagamentos = [
+    { id: uid(3201), oc_id: OC(1), data: "2026-11-09", valor: 384, comprovado: false, recebedor: "Loja física", comprovante_path: null, observacao: "Pagamento informado, sem comprovante" },
+    { id: uid(3202), oc_id: OC(2), data: "2026-11-09", valor: 383.18, comprovado: true, recebedor: "Mercado Livre", comprovante_path: null, observacao: null },
+    { id: uid(3206), oc_id: OC(6), data: "2026-11-12", valor: 3840, comprovado: true, recebedor: "Premoltech", comprovante_path: null, observacao: "Entrada de 50%" },
+    { id: uid(3207), oc_id: OC(7), data: "2026-11-13", valor: 250, comprovado: true, recebedor: "Premic", comprovante_path: null, observacao: null },
+    { id: uid(3208), oc_id: OC(8), data: "2026-11-14", valor: 272.22, comprovado: true, recebedor: "VEM KI TEM", comprovante_path: null, observacao: null },
+  ].map((p) => ({ ...p, created_at: `${p.data}T15:00:00Z` }));
+  for (const o of ordens_compra) o.total = oc_itens.filter((i) => i.oc_id === o.id).reduce((a, i) => a + i.subtotal, 0);
+  const oc_assinaturas: Row[] = [];
+
   return {
     clientes, profiles, user_roles, obras, obra_usuarios, obra_equipe, obra_etapas, rdos, obra_fotos, documentos, tarefas,
     fornecedores, funcionarios, materiais, material_movimentos, lancamentos, orcamentos, orcamento_itens, contratos,
-    vistorias, laudos, compromissos, empresa_config, audit_log: [],
+    vistorias, laudos, compromissos, empresa_config, ordens_compra, oc_itens, oc_pagamentos, oc_assinaturas, audit_log: [],
   };
 }

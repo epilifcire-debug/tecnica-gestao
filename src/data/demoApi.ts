@@ -9,7 +9,7 @@ import { RELATIONS } from "./schema";
 import { buildSeed, DEMO_USERS } from "./demoSeed";
 import { addDays, isoDate, today } from "@/lib/format";
 
-const KEY = "tecnica-demo-db-v6";
+const KEY = "tecnica-demo-db-v7";
 const SESSION_KEY = "tecnica-demo-session";
 type DB = Record<string, Row[]>;
 
@@ -87,6 +87,8 @@ function visible(table: string, r: Row): boolean {
     case "laudos": return staff ? r.responsavel_id === u.id || canAccessObra(r.obra_id)
       : r.visivel_cliente && ["concluido", "entregue"].includes(r.status) && (r.cliente_id === u.cliente_id || canAccessObra(r.obra_id));
     case "compromissos": return staff ? r.responsavel_id === u.id || r.created_by === u.id || canAccessObra(r.obra_id) : r.cliente_id === u.cliente_id;
+    case "ordens_compra": return u.role === "cliente" && r.situacao === "emitida" && canAccessObra(r.obra_id);
+    case "oc_itens": case "oc_pagamentos": case "oc_assinaturas": return visible("ordens_compra", db.ordens_compra.find((o) => o.id === r.oc_id) ?? {});
     case "audit_log": return false;
     default: return false;
   }
@@ -145,6 +147,20 @@ function before(table: string, r: Row, old?: Row) {
   if (table === "empresa_config" && old && me().role !== "admin_master" &&
     ["assinatura_visivel", "assinatura_texto", "assinatura_link"].some((k) => r[k] !== old[k]))
     throw perm("Somente o Administrador Master altera a assinatura EFCsys.");
+  if (table === "oc_itens") {
+    if (db.oc_assinaturas.some((a) => a.oc_id === (r.oc_id ?? old?.oc_id))) throw perm("OC assinada: revogue as assinaturas para alterar os itens.");
+    r.subtotal = Math.round(Number(r.quantidade) * Number(r.valor_unitario) * 100) / 100;
+  }
+  if (table === "ordens_compra") {
+    const campos = ["fornecedor_nome", "fornecedor_cnpj", "objeto", "data_emissao", "forma_pagamento", "dados_pagamento", "local_utilizacao", "condicoes", "situacao", "obra_id"];
+    if (old && db.oc_assinaturas.some((a) => a.oc_id === old.id) && campos.some((k) => (r[k] ?? null) !== (old[k] ?? null)))
+      throw perm("OC assinada: revogue as assinaturas para alterar o conteúdo.");
+    if (r.situacao !== "a_regularizar" && !r.numero) {
+      r.ano = r.ano ?? new Date().getFullYear();
+      r.numero = Math.max(0, ...db.ordens_compra.filter((o) => o.obra_id === r.obra_id && o.ano === r.ano).map((o) => o.numero ?? 0)) + 1;
+    }
+    r.total = r.total ?? 0;
+  }
   if (table === "material_movimentos") {
     const m = db.materiais.find((x) => x.id === r.material_id)!;
     const delta = r.tipo === "entrada" ? Number(r.quantidade) : r.tipo === "saida" ? -Number(r.quantidade) : Number(r.quantidade);
@@ -156,6 +172,7 @@ function after(table: string, r: Row) {
   if (table === "obra_etapas") { const o = db.obras.find((x) => x.id === r.obra_id); if (o) o.progresso = progresso(db, o.id); }
   if (table === "orcamento_itens") { const o = db.orcamentos.find((x) => x.id === r.orcamento_id); if (o) totalOrc(db, o); }
   if (table === "orcamentos") totalOrc(db, r);
+  if (table === "oc_itens") { const o = db.ordens_compra.find((x) => x.id === r.oc_id); if (o) o.total = db.oc_itens.filter((i) => i.oc_id === o.id).reduce((a, i) => a + Number(i.subtotal), 0); }
 }
 
 function embed(table: string, r: Row, aliases?: string[]) {
@@ -244,6 +261,7 @@ export const demoApi: Api = {
     if (table === "orcamento_itens") before(table, r, r);
     if (table === "clientes" && db.obras.some((o) => o.cliente_id === id))
       throw Object.assign(new Error("fk"), { code: "23503" });
+    if (table === "ordens_compra") for (const t of ["oc_itens", "oc_pagamentos", "oc_assinaturas"]) db[t] = db[t].filter((x) => x.oc_id !== r.id);
     db[table] = db[table].filter((x) => x !== r);
     after(table, r);
     save();
@@ -316,6 +334,27 @@ export const demoApi: Api = {
         saldo_previsto: o.valor_contratado - despesas,
         percentual_recebido: o.valor_contratado > 0 ? Math.round((1000 * recebido) / o.valor_contratado) / 10 : 0,
       } as any;
+    }
+    if (fn === "assinar_oc") {
+      const u = me();
+      const parte = isGestor() ? "tecnica" : u.role === "cliente" ? "cliente" : null;
+      if (!parte) throw perm("Sem permissão para assinar.");
+      const o = db.ordens_compra.find((x) => x.id === a.p_oc);
+      if (!o || !visible("ordens_compra", o) || !canAccessObra(o.obra_id)) throw Object.assign(new Error("OC não encontrada."), { code: "P0002" });
+      if (o.situacao !== "emitida") throw Object.assign(new Error("Só OCs emitidas podem ser assinadas."), { code: "P0001" });
+      if (String(a.p_nome ?? "").trim().length < 3) throw Object.assign(new Error("Informe o nome completo de quem assina."), { code: "P0001" });
+      if (db.oc_assinaturas.some((x) => x.oc_id === o.id && x.parte === parte)) throw Object.assign(new Error("Esta OC já foi assinada por esta parte."), { code: "P0001" });
+      const itens = db.oc_itens.filter((i) => i.oc_id === o.id).map((i) => [i.descricao, i.unidade, i.quantidade, i.valor_unitario]);
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([o.numero, o.fornecedor_nome, o.objeto, o.total, itens])));
+      const r = { id: uuid(), oc_id: o.id, parte, user_id: u.id, nome: String(a.p_nome).trim(), assinatura_img: a.p_img ?? null, user_agent: a.p_user_agent ?? null,
+        documento_hash: [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join(""), assinado_em: new Date().toISOString() };
+      db.oc_assinaturas.push(r); save();
+      return r as any;
+    }
+    if (fn === "revogar_assinaturas_oc") {
+      if (!isGestor()) throw perm();
+      db.oc_assinaturas = db.oc_assinaturas.filter((x) => x.oc_id !== a.p_oc); save();
+      return null as any;
     }
     if (fn === "aprovar_orcamento") {
       if (!isGestor()) throw perm("Sem permissão para aprovar orçamentos.");
@@ -455,4 +494,5 @@ export const DEMO_LOGINS = [
   { label: "Administrador Master", email: "eric", id: DEMO_USERS.master },
   { label: "Colaborador (engenheiro)", email: "carlos", id: DEMO_USERS.colaborador },
   { label: "Cliente (Portal)", email: "joao.silva@email.com", id: DEMO_USERS.cliente },
+  { label: "Cliente síndico (assina OCs)", email: "orion", id: DEMO_USERS.sindico },
 ];

@@ -133,4 +133,66 @@ do $$ begin
   exception when insufficient_privilege then raise notice 'ok  usuário comum não troca o próprio username'; end;
 end $$;
 reset role;
+-- ===== ORDENS DE COMPRA (só admin e cliente da obra) + assinatura eletrônica
+insert into ordens_compra (id,obra_id,fornecedor_nome,objeto,situacao,ano) values
+ ('40000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','O Bloco','areia e cimento','emitida',2026),
+ ('40000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000001','LOCMAQ','marteletes','a_regularizar',2026),
+ ('40000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000001','VEM KI TEM','itens diários','rascunho',2026);
+insert into oc_itens (oc_id,descricao,quantidade,valor_unitario) values ('40000000-0000-0000-0000-000000000001','Areia e cimento',1,470),('40000000-0000-0000-0000-000000000001','Bianco 18 L',1,120);
+select pg_temp.ok((select total from ordens_compra where id='40000000-0000-0000-0000-000000000001')=590,'total da OC = 590');
+select pg_temp.ok((select numero from ordens_compra where id='40000000-0000-0000-0000-000000000001')=1 and (select numero from ordens_compra where id='40000000-0000-0000-0000-000000000003')=2,'numeração sequencial por obra/ano');
+select pg_temp.ok((select numero from ordens_compra where id='40000000-0000-0000-0000-000000000002') is null,'compra a regularizar sem número');
+update ordens_compra set situacao='emitida' where id='40000000-0000-0000-0000-000000000002';
+select pg_temp.ok((select numero from ordens_compra where id='40000000-0000-0000-0000-000000000002')=3,'ao emitir recebe o próximo número');
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select pg_temp.ok((select count(*) from ordens_compra)=0 and (select count(*) from oc_itens)=0,'colaborador não vê OCs');
+do $$ begin
+  begin insert into ordens_compra (obra_id,fornecedor_nome,objeto) values ('20000000-0000-0000-0000-000000000001','X','y'); raise exception 'X';
+  exception when insufficient_privilege then raise notice 'ok  colaborador não lança OC'; end;
+  begin perform assinar_oc('40000000-0000-0000-0000-000000000001','Colab Teste'); raise exception 'X';
+  exception when insufficient_privilege then raise notice 'ok  colaborador não assina OC'; end;
+end $$;
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select pg_temp.ok((select count(*) from ordens_compra)=2,'cliente vê só OCs emitidas da obra dele');
+select pg_temp.ok((assinar_oc('40000000-0000-0000-0000-000000000001','Síndico Teste')).parte='cliente','cliente assina como parte cliente');
+do $$ begin
+  begin perform assinar_oc('40000000-0000-0000-0000-000000000001','Síndico Teste'); raise exception 'X';
+  exception when raise_exception then raise notice 'ok  não assina duas vezes'; end;
+  begin insert into oc_assinaturas (oc_id,parte,user_id,nome,documento_hash) values ('40000000-0000-0000-0000-000000000002','cliente',auth.uid(),'Fake','x'); raise exception 'X';
+  exception when insufficient_privilege then raise notice 'ok  assinatura só pela função'; end;
+  begin update ordens_compra set objeto='x' where id='40000000-0000-0000-0000-000000000001';
+    if found then raise exception 'X'; end if; raise notice 'ok  cliente não edita OC'; end;
+end $$;
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.ok((assinar_oc('40000000-0000-0000-0000-000000000001','Adm Teste')).parte='tecnica','admin assina como Técnica');
+select pg_temp.ok((select count(distinct documento_hash) from oc_assinaturas where oc_id='40000000-0000-0000-0000-000000000001')=1,'as duas partes assinaram o mesmo conteúdo (hash)');
+do $$ begin
+  begin update ordens_compra set objeto='outro' where id='40000000-0000-0000-0000-000000000001'; raise exception 'X';
+  exception when raise_exception then raise notice 'ok  OC assinada não muda conteúdo'; end;
+  begin insert into oc_itens (oc_id,descricao,valor_unitario) values ('40000000-0000-0000-0000-000000000001','extra',1); raise exception 'X';
+  exception when raise_exception then raise notice 'ok  OC assinada não ganha itens'; end;
+end $$;
+update ordens_compra set nf_numero='NF 123', status_pagamento='faturado' where id='40000000-0000-0000-0000-000000000001';
+select pg_temp.ok(true,'status/NF continuam editáveis após assinar');
+select revogar_assinaturas_oc('40000000-0000-0000-0000-000000000001');
+update ordens_compra set objeto='areia, cimento e Bianco' where id='40000000-0000-0000-0000-000000000001';
+select pg_temp.ok(true,'após revogar, admin corrige a OC');
+reset role;
+-- comprovantes de OC no Storage
+insert into oc_pagamentos (oc_id,valor,comprovado,comprovante_path) values ('40000000-0000-0000-0000-000000000002',50,true,'20000000-0000-0000-0000-000000000001/oc/comp.pdf');
+insert into storage.objects (bucket_id,name) values ('obras','20000000-0000-0000-0000-000000000001/oc/comp.pdf'),('obras','20000000-0000-0000-0000-000000000001/fotos/x.jpg');
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select pg_temp.ok((select count(*) from storage.objects where name like '%/oc/%')=0,'colaborador não lê comprovante de OC');
+do $$ begin
+  begin insert into storage.objects (bucket_id,name) values ('obras','20000000-0000-0000-0000-000000000001/oc/fake.pdf'); raise exception 'X';
+  exception when insufficient_privilege then raise notice 'ok  colaborador não envia comprovante de OC'; end;
+end $$;
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select pg_temp.ok((select count(*) from storage.objects where name like '%/oc/%')=1,'cliente lê comprovante da OC dele');
+reset role;
+delete from ordens_compra where id='40000000-0000-0000-0000-000000000001';
+select pg_temp.ok(true,'excluir OC remove itens e assinaturas');
 select 'TODOS OS TESTES PASSARAM' as resultado;

@@ -13,6 +13,7 @@ import { AuthProvider } from "./auth/AuthProvider";
 import { ConfirmProvider } from "./components/ui/Modal";
 import { App } from "./App";
 import { ConfigMissing } from "./pages/auth/ConfigMissing";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 const qc = new QueryClient({
   defaultOptions: {
@@ -35,6 +36,7 @@ if (!CONFIG_OK) {
   loadApi().then(() => {
     root.render(
       <React.StrictMode>
+        <ErrorBoundary>
         <QueryClientProvider client={qc}>
           <Router basename={IS_DEMO ? undefined : import.meta.env.BASE_URL.replace(/\/$/, "")}>
             <AuthProvider>
@@ -45,6 +47,7 @@ if (!CONFIG_OK) {
             </AuthProvider>
           </Router>
         </QueryClientProvider>
+        </ErrorBoundary>
       </React.StrictMode>,
     );
   });

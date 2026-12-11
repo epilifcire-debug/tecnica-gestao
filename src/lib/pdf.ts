@@ -171,5 +171,206 @@ export async function compressImage(file: File, max = 1920, quality = 0.82): Pro
 }
 
 export function savePdf(doc: any, name: string) {
-  doc.save(name.replace(/[^\w\-. ]+/g, "_"));
+  doc.save(name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w\-. ]+/g, "_"));
+}
+
+// ===================================================================== Ordem de compra
+import { OC_PAG_LABEL, ocNumero, ocPagamentos, resumoCustos } from "./oc";
+
+function assinaturas(doc: any, y: number, cliente: Row | null, ass: Row[] = []) {
+  const h = doc.internal.pageSize.getHeight();
+  if (y > h - 50) { doc.addPage(); y = 50; }
+  const partes = [
+    { x: 55, titulo: "TÉCNICA Engenharia", papel: "Elaboração / controle", a: ass.find((s) => s.parte === "tecnica") },
+    { x: 155, titulo: cliente?.nome ?? "Cliente", papel: "Aprovação / ciência", a: ass.find((s) => s.parte === "cliente"),
+      doc: cliente?.documento ? `${cliente.tipo_pessoa === "PF" ? "CPF" : "CNPJ"} ${maskCpfCnpj(cliente.documento)}` : "" },
+  ];
+  for (const p of partes) {
+    if (p.a?.assinatura_img) { try { doc.addImage(p.a.assinatura_img, "PNG", p.x - 30, y - 19, 60, 18); } catch { /* imagem inválida: fica só o registro */ } }
+    doc.setDrawColor(150, 150, 150); doc.line(p.x - 35, y, p.x + 35, y);
+    doc.setFontSize(9); doc.setTextColor(30, 30, 30); doc.setFont("helvetica", "bold");
+    doc.text(p.titulo, p.x, y + 5, { align: "center", maxWidth: 70 });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(110, 110, 110);
+    doc.text(p.papel, p.x, y + 9.5, { align: "center" });
+    let yy = y + 13.5;
+    if (p.doc) { doc.text(p.doc, p.x, yy, { align: "center" }); yy += 4; }
+    if (p.a) {
+      doc.setTextColor(40, 90, 60); doc.setFontSize(6.8);
+      const quando = new Date(p.a.assinado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+      doc.text(doc.splitTextToSize(`Assinado eletronicamente por ${p.a.nome} em ${quando}`, 72), p.x, yy, { align: "center" });
+      doc.setTextColor(140, 140, 140); doc.text(`SHA-256 ${String(p.a.documento_hash).slice(0, 32)}…`, p.x, yy + 6.5, { align: "center" });
+    }
+  }
+  return y + 28;
+}
+
+function secao(doc: any, titulo: string, y: number) {
+  const w = doc.internal.pageSize.getWidth();
+  if (y > doc.internal.pageSize.getHeight() - 40) { doc.addPage(); y = 40; }
+  doc.setFillColor(238, 235, 229); doc.rect(14, y - 4.5, w - 28, 7, "F");
+  doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(30, 30, 30); doc.text(titulo.toUpperCase(), 16, y);
+  doc.setFont("helvetica", "normal");
+  return y + 6;
+}
+
+export async function pdfOrdemCompra(oc: Row, itens: Row[], obra: Row, cliente: Row | null, pags: Row[], empresa: Row | null, ass: Row[] = []) {
+  const { jsPDF, autoTable } = await lib();
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const curto = (cliente?.nome ?? obra.nome).replace(/^condom[ií]nio( do edif[ií]cio)?\s*/i, "").toUpperCase();
+  header(doc, `${ocNumero(oc)} - ${curto}`, `Emissão ${date(oc.data_emissao)}`, empresa);
+  let y = 40;
+  doc.setFont("helvetica", "bold"); doc.setFontSize(11);
+  doc.text(`ORDEM DE COMPRA - ${(cliente?.nome ?? obra.nome).toUpperCase()}`, 14, y); y += 4;
+  const p = ocPagamentos(oc, pags);
+  const doc_cli = cliente?.documento ? ` - ${cliente.tipo_pessoa === "PF" ? "CPF" : "CNPJ"} ${maskCpfCnpj(cliente.documento)}` : "";
+  autoTable(doc, {
+    startY: y, theme: "grid", head: [["IDENTIFICAÇÃO", "DADOS DA ORDEM"]],
+    body: [
+      ["Obra / centro de custo", obra.nome],
+      ["Data de emissão", date(oc.data_emissao)],
+      ["Fornecedor", oc.fornecedor_nome],
+      ["CNPJ do fornecedor", oc.fornecedor_cnpj ? maskCpfCnpj(oc.fornecedor_cnpj) : "A informar"],
+      ["Local de utilização", oc.local_utilizacao || [obra.endereco, obra.cidade && `${obra.cidade}/${obra.uf ?? ""}`].filter(Boolean).join(", ") || "—"],
+      ["Forma de pagamento", oc.forma_pagamento || "A confirmar"],
+      ["Dados de pagamento", oc.dados_pagamento || "Não informados - pagamento a confirmar"],
+      ["Solicitante / data da compra", `${oc.solicitante || "A confirmar"} / ${oc.data_compra ? date(oc.data_compra) : "data a confirmar"}`],
+      ...(oc.prazo_entrega ? [["Prazo de entrega", date(oc.prazo_entrega)]] : []),
+      ...(oc.nf_numero ? [["Documento fiscal", oc.nf_numero]] : []),
+      ["Comprador", `${cliente?.nome ?? "—"}${doc_cli}`],
+    ],
+    styles: { fontSize: 9, cellPadding: 2.4, lineColor: [225, 225, 225] },
+    headStyles: { fillColor: DARK, textColor: [245, 245, 245] },
+    columnStyles: { 0: { cellWidth: 58, fontStyle: "bold", fillColor: [246, 244, 238] } },
+  });
+  y = (doc as any).lastAutoTable.finalY + 5;
+  autoTable(doc, {
+    startY: y, theme: "grid",
+    head: [["ITEM", "DESCRIÇÃO", "UN.", "QTD.", "UNITÁRIO", "TOTAL"]],
+    body: itens.map((i, n) => [pad(n + 1, 2), i.descricao, i.unidade, number(i.quantidade), money(i.valor_unitario), money(i.subtotal)]),
+    foot: [[{ content: "VALOR TOTAL DA ORDEM", colSpan: 5, styles: { halign: "left" } }, money(oc.total)]],
+    styles: { fontSize: 9, cellPadding: 2.4, lineColor: [225, 225, 225] },
+    headStyles: { fillColor: DARK, textColor: [245, 245, 245] },
+    footStyles: { fillColor: [238, 235, 229], textColor: [20, 20, 20], fontStyle: "bold" },
+    columnStyles: { 0: { cellWidth: 15, halign: "center" }, 2: { cellWidth: 14, halign: "center" }, 3: { cellWidth: 14, halign: "right" }, 4: { cellWidth: 28, halign: "right" }, 5: { cellWidth: 30, halign: "right" } },
+  });
+  y = (doc as any).lastAutoTable.finalY + 9;
+  const conds = String(oc.condicoes ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
+  if (conds.length) {
+    y = secao(doc, "Condições de fornecimento e aceite", y);
+    doc.setFontSize(9); doc.setTextColor(40, 40, 40);
+    for (const c of conds) { const l = doc.splitTextToSize(`•  ${c}`, 178); doc.text(l, 16, y); y += l.length * 4.4 + 1; }
+    y += 4;
+  }
+  y = assinaturas(doc, Math.max(y + 22, 228), cliente, ass);
+  // carimbo de situação do pagamento
+  doc.saveGraphicsState();
+  doc.setGState(new (doc as any).GState({ opacity: 0.13 }));
+  doc.setTextColor(60, 60, 60); doc.setFont("helvetica", "bold"); doc.setFontSize(34);
+  doc.text((p.status === "a_confirmar" ? "Pagamento a confirmar" : OC_PAG_LABEL[p.status].label.split(";")[0]).toUpperCase(), 105, 150, { align: "center", angle: 18 });
+  doc.restoreGraphicsState();
+  footer(doc, empresa);
+  return doc;
+}
+
+// ===================================================================== Relatório de custos
+export async function pdfRelatorioCustos(obra: Row, cliente: Row | null, ocs: Row[], pags: Row[], empresa: Row | null, periodo: { ini?: string; fim: string }, providencias: string[] = []) {
+  const { jsPDF, autoTable } = await lib();
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const r = resumoCustos(ocs, pags);
+  const per = periodo.ini ? `${date(periodo.ini).slice(0, 5)} A ${date(periodo.fim)}` : `ATÉ ${date(periodo.fim)}`;
+  header(doc, "RELATÓRIO DE CUSTOS", per, empresa);
+  let y = 40;
+  doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.text((cliente?.nome ?? obra.nome).toUpperCase(), 14, y);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(70, 70, 70);
+  const linhas = [
+    cliente?.documento ? `${cliente.tipo_pessoa === "PF" ? "CPF" : "CNPJ"} ${maskCpfCnpj(cliente.documento)}` : "",
+    [obra.endereco, obra.cidade && `${obra.cidade}/${obra.uf ?? ""}`].filter(Boolean).join(", "),
+    `Obra: ${obra.nome}`, "Gestão da obra: Técnica Engenharia", "",
+    `Consolidação das compras e locações informadas até ${date(periodo.fim)}. Controle acumulado, incluindo compras anteriores ao período. Valores sem documentação completa permanecem identificados como pendências.`,
+  ].filter((l, i) => l || i === 4);
+  for (const l of linhas) { const t = doc.splitTextToSize(l, 182); doc.text(t, 14, y += 5); y += (t.length - 1) * 4.4; }
+  y += 6;
+  doc.setTextColor(30, 30, 30);
+  const nums = r.linhas.map((l) => l.o.numero).filter(Boolean).sort((a, b) => a - b);
+  autoTable(doc, {
+    startY: y, theme: "grid", head: [["RESUMO GERAL", "VALOR"]],
+    body: [
+      [`Total das OCs${nums.length ? ` ${pad(nums[0], 3)} a ${pad(nums[nums.length - 1], 3)}` : ""} (1)`, money(r.total)],
+      ["Pagamentos comprovados", money(r.comprovado)],
+      ["Pagamento informado, sem comprovante", money(r.informado)],
+      ["Saldo das OCs sem pagamento confirmado (2)", money(r.saldo)],
+      [{ content: "Total conhecido", styles: { fontStyle: "bold" } }, { content: money(r.total), styles: { fontStyle: "bold" } }],
+    ],
+    styles: { fontSize: 9.5, cellPadding: 2.6, lineColor: [225, 225, 225] },
+    headStyles: { fillColor: DARK, textColor: [245, 245, 245] }, columnStyles: { 1: { halign: "right", cellWidth: 45 } },
+  });
+  y = (doc as any).lastAutoTable.finalY + 4;
+  doc.setFontSize(7.5); doc.setTextColor(100, 100, 100);
+  const nota = doc.splitTextToSize("(1) Inclui OCs em preparação. (2) Não equivale integralmente a dívida vencida. Exclui valores informados como pagos sem comprovante." + (r.aRegularizar.length ? " Compras a regularizar sem valor informado não integram os totais." : ""), 182);
+  doc.text(nota, 14, y + 2); y += nota.length * 3.6 + 6;
+
+  autoTable(doc, {
+    startY: y, theme: "grid", head: [["OC", "FORNECEDOR / OBJETO", "TOTAL (R$)", "SITUAÇÃO"]],
+    body: r.linhas.sort((a, b) => (a.o.numero ?? 0) - (b.o.numero ?? 0)).map((l) => [
+      pad(l.o.numero ?? 0, 3), `${l.o.fornecedor_nome} - ${l.o.objeto}`, money(l.o.total).replace(/^R\$\s*/, ""),
+      OC_PAG_LABEL[l.status].label + (l.o.situacao === "rascunho" ? "; OC em preparação" : ""),
+    ]),
+    styles: { fontSize: 8.8, cellPadding: 2.3, lineColor: [225, 225, 225] },
+    headStyles: { fillColor: DARK, textColor: [245, 245, 245] },
+    columnStyles: { 0: { cellWidth: 13 }, 2: { halign: "right", cellWidth: 28 }, 3: { cellWidth: 46 } },
+  });
+  y = (doc as any).lastAutoTable.finalY + 10;
+
+  const pagos = pags.filter((p) => r.linhas.some((l) => l.o.id === p.oc_id)).sort((a, b) => String(a.data).localeCompare(String(b.data)));
+  if (pagos.length) {
+    y = secao(doc, "Pagamentos e condições comerciais", y);
+    autoTable(doc, {
+      startY: y, theme: "grid", head: [["OC", "DATA", "VALOR", "SITUAÇÃO / OBSERVAÇÃO"]],
+      body: pagos.map((p) => {
+        const o = r.linhas.find((l) => l.o.id === p.oc_id)!;
+        return [pad(o.o.numero ?? 0, 3), date(p.data), money(p.valor),
+          [p.comprovado ? "Comprovado" : "Informado, sem comprovante", o.saldo > 0 ? `Saldo ${money(o.saldo)}` : "Quitado", p.recebedor && `Recebedor: ${p.recebedor}`, p.observacao].filter(Boolean).join(". ") + "."];
+      }),
+      styles: { fontSize: 8.6, cellPadding: 2.3, lineColor: [225, 225, 225] },
+      headStyles: { fillColor: [60, 60, 66], textColor: [245, 245, 245] }, columnStyles: { 0: { cellWidth: 13 }, 1: { cellWidth: 22 }, 2: { cellWidth: 28, halign: "right" } },
+    });
+    y = (doc as any).lastAutoTable.finalY + 6;
+  }
+  const notas = r.linhas.filter((l) => l.o.observacoes);
+  if (notas.length) {
+    doc.setFontSize(8.8); doc.setTextColor(40, 40, 40);
+    for (const l of notas) {
+      const t = doc.splitTextToSize(`${ocNumero(l.o).replace(/\/\d+$/, "")}: ${l.o.observacoes}`, 182);
+      if (y + t.length * 4.2 > 270) { doc.addPage(); y = 40; }
+      doc.text(t, 14, y); y += t.length * 4.2 + 2.5;
+    }
+    y += 4;
+  }
+  if (r.aRegularizar.length) {
+    y = secao(doc, "Compras e locações a regularizar", y);
+    autoTable(doc, {
+      startY: y, theme: "grid", head: [["Nº / MATERIAL OU SERVIÇO", "FORNECEDOR", "INFORMAÇÕES / PENDÊNCIAS"]],
+      body: r.aRegularizar.map((o, i) => [`${pad(i + 1, 2)}. ${o.objeto}`, `${o.fornecedor_nome}${o.fornecedor_cnpj ? `\nCNPJ ${maskCpfCnpj(o.fornecedor_cnpj)}` : ""}`, o.observacoes || "Data, valor, documento da compra e pagamento."]),
+      styles: { fontSize: 8.6, cellPadding: 2.3, lineColor: [225, 225, 225] },
+      headStyles: { fillColor: [60, 60, 66], textColor: [245, 245, 245] },
+    });
+    y = (doc as any).lastAutoTable.finalY + 4;
+    doc.setFontSize(8); doc.setTextColor(90, 90, 90);
+    doc.text(doc.splitTextToSize(`Restam ${r.aRegularizar.length} compra(s) e locação(ões) a regularizar. Valores ainda não informados não são considerados zero e não integram os totais.`, 182), 14, y + 2);
+    y += 12;
+  }
+  if (providencias.length) {
+    y = secao(doc, "Conferência documental e providências", y);
+    doc.setFontSize(8.8); doc.setTextColor(40, 40, 40);
+    providencias.forEach((p, i) => {
+      const t = doc.splitTextToSize(`${i + 1}. ${p}`, 180);
+      if (y + t.length * 4.2 > 268) { doc.addPage(); y = 40; doc.setFontSize(8.8); doc.setTextColor(40, 40, 40); }
+      doc.text(t, 16, y); y += t.length * 4.2 + 1.5;
+    });
+    y += 4;
+  }
+  y = secao(doc, "Assinaturas", y + 4);
+  assinaturas(doc, y + 24, cliente);
+  footer(doc, empresa);
+  return doc;
 }
