@@ -26,7 +26,7 @@ export function Progress({ value, className, tone = "pearl", label }: { value: n
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={clsx("relative overflow-hidden rounded-lg bg-surface-2", className)}><div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/[0.04] to-transparent" /></div>;
+  return <div aria-hidden="true" className={clsx("sk-delay relative overflow-hidden rounded-lg bg-surface-2", className)}><div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/[0.05] to-transparent motion-reduce:hidden" /></div>;
 }
 
 export function Spinner({ className }: { className?: string }) {

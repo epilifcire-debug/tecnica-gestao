@@ -11,7 +11,7 @@ import { date, digits, money, maskPhone, pad } from "@/lib/format";
 import { Logo } from "@/components/ui/Logo";
 import { Avatar, Badge, Progress, Skeleton, StatusBadge } from "@/components/ui/Feedback";
 import { Card } from "@/components/ui/Layout";
-import { EmptyState, QueryView } from "@/components/ui/States";
+import { Carregando, EmptyState, QueryView } from "@/components/ui/States";
 import { useConfirm } from "@/components/ui/Modal";
 import { ObraCover } from "@/components/ObraCover";
 import { Signature } from "@/components/layout/Signature";
@@ -67,7 +67,7 @@ export default function Portal() {
 function Inicio({ obras }: { obras: ReturnType<typeof useList<Obra>> }) {
   const { profile } = useAuth();
   const list = obras.data ?? [];
-  if (obras.isLoading) return <Skeleton className="h-64" />;
+  if (obras.isLoading) return <Carregando label="Carregando suas obras…"><Skeleton className="h-4 w-24" /><Skeleton className="mt-3 h-40 w-full rounded-2xl" /><Skeleton className="mt-4 h-9 w-56" /></Carregando>;
   if (list.length === 1) return <ObraPortal obraId={list[0].id} hello={profile?.nome} />;
   return (
     <>
@@ -94,7 +94,7 @@ function ObraPortal({ obraId, hello }: { obraId?: string; hello?: string }) {
   const laudos = useList<Row>("laudos", { eq: { obra_id: id } });
   const [aba, setAba] = useState<"resumo" | "fotos" | "compras">("resumo");
   const ocs = useList<Row>("ordens_compra", { eq: { obra_id: id } });
-  if (q.isLoading) return <Skeleton className="h-64" />;
+  if (q.isLoading) return <Carregando label="Carregando a obra…"><div className="card overflow-hidden"><Skeleton className="h-40 w-full rounded-none" /><div className="space-y-2.5 p-4"><Skeleton className="h-6 w-2/3" /><Skeleton className="h-3 w-24" /><Skeleton className="h-2 w-full" /></div></div><Skeleton className="mt-4 h-9 w-56" /></Carregando>;
   if (!q.data) return <EmptyState title="Obra não encontrada." />;
   const o = q.data;
   return (

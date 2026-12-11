@@ -12,7 +12,7 @@ import { OC_PAG_LABEL, OC_SITUACAO, ocNumero, ocPagamentos, resumoCustos } from 
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Layout";
 import { Badge, Skeleton } from "@/components/ui/Feedback";
-import { EmptyState, ErrorState } from "@/components/ui/States";
+import { Carregando, EmptyState, ErrorState, ListSkeleton } from "@/components/ui/States";
 import { Modal, useConfirm } from "@/components/ui/Modal";
 import { Field, Input, Select, Switch, Textarea } from "@/components/ui/Form";
 import { openFile } from "./DocsTab";
@@ -69,7 +69,12 @@ export function ComprasTab({ obra, portal = false }: { obra: Obra; portal?: bool
   const lista = ocs.data ?? [];
   const r = useMemo(() => resumoCustos(lista, pags), [lista, pags]);
 
-  if (ocs.isLoading) return <Skeleton className="h-64" />;
+  if (ocs.isLoading) return (
+    <Carregando label="Carregando ordens de compra…">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="card p-4"><Skeleton className="h-3 w-24" /><Skeleton className="mt-2.5 h-6 w-28" /></div>)}</div>
+      <div className="card mt-4 p-4"><ListSkeleton rows={4} /></div>
+    </Carregando>
+  );
   if (ocs.isError) return <ErrorState error={ocs.error} onRetry={() => ocs.refetch()} />;
 
   const relatorio = async () => {

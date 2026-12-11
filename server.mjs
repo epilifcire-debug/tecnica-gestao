@@ -31,6 +31,7 @@ else if (!/^https:\/\/[a-z0-9-]+\.supabase\.(co|in)$/i.test(url) || /SEU-PROJETO
   console.warn(`[tecnica] AVISO: SUPABASE_URL parece inválida: "${url}" (esperado https://xxxx.supabase.co).`);
 else console.log(`[tecnica] Supabase: ${url} (chave anon com ${key.length} caracteres)`);
 if (/COLE_AQUI/i.test(key)) console.warn("[tecnica] AVISO: SUPABASE_ANON_KEY ainda é o texto de exemplo.");
+const VERSAO = JSON.stringify({ version: JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8")).version });
 const CONFIG = `window.__ENV__ = ${JSON.stringify({ SUPABASE_URL: url, SUPABASE_ANON_KEY: key })};\n`;
 
 const cacheFor = (p) =>
@@ -47,6 +48,7 @@ createServer(async (req, res) => {
   try {
     const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
     if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405).end(); return; }
+    if (path === "/version.json") { res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store, max-age=0", "CDN-Cache-Control": "no-store", ...SEC }).end(VERSAO); return; }
     if (path === "/health") { res.writeHead(200, { "Content-Type": "text/plain" }).end("ok\n"); return; }
     if (path === "/config.js") { res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "no-store, max-age=0", "CDN-Cache-Control": "no-store", "Cloudflare-CDN-Cache-Control": "no-store", ...SEC }).end(CONFIG); return; }
     const file = normalize(join(ROOT, path));

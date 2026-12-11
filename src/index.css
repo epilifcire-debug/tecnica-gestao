@@ -63,3 +63,8 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* skeleton só aparece se a busca passar de 150ms (resposta rápida não pisca) */
+.sk-delay { animation: sk-aparece .2s ease-out .15s both; }
+@keyframes sk-aparece { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sk-delay { animation: none; } }
