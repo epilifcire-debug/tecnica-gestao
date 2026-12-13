@@ -153,6 +153,21 @@ export function ComprasTab({ obra, portal = false }: { obra: Obra; portal?: bool
 // ====================================================================== OC (ver / editar / assinar)
 type Item = { id?: string; descricao: string; unidade: string; quantidade: string; valor_unitario: string };
 const vazio = (): Item => ({ descricao: "", unidade: "un.", quantidade: "1", valor_unitario: "" });
+/** Unidades fixas: evita "m3", "M³", "metro cubico" para a mesma coisa. */
+const UNIDADES = ["un.", "pç", "par", "jogo", "kit", "cx", "pct", "saco", "lata", "galão", "balde", "rolo", "barra", "tubo",
+  "m", "m²", "m³", "kg", "t", "L", "milheiro", "cento", "h", "diária", "mês", "verba"];
+const optsUnidade = (atual: string) => (UNIDADES.includes(atual) || !atual ? UNIDADES : [atual, ...UNIDADES]).map((u) => ({ value: u, label: u }));
+/** Exemplo preenchido: mostra como cadastrar uma OC (substitua pelos dados reais). */
+const EXEMPLO = {
+  f: { fornecedor_nome: "Casa do Construtor Ltda", fornecedor_cnpj: "11222333000181", objeto: "cimento, areia e tinta para a fachada",
+    solicitante: "Eng.º responsável", forma_pagamento: "Pix", dados_pagamento: "Chave Pix: CNPJ do fornecedor",
+    observacoes: "Entrega combinada para a manhã; conferir lote da tinta." },
+  itens: [
+    { descricao: "Cimento CP II 50 kg", unidade: "saco", quantidade: "20", valor_unitario: "38,90" },
+    { descricao: "Areia média lavada", unidade: "m³", quantidade: "3", valor_unitario: "120,00" },
+    { descricao: "Tinta acrílica fosca branca 18 L", unidade: "lata", quantidade: "2", valor_unitario: "289,90" },
+  ] as Item[],
+};
 const CONDICOES = "Fornecer os materiais conforme quantidades e valores desta OC.\nEntrega no local de utilização, conferida pelo responsável da obra.\nNota fiscal em nome do comprador, com CNPJ informado.";
 const num = (v: string) => Number(String(v).replace(/\./g, "").replace(",", ".")) || 0;
 const br = (v: unknown) => (v == null || v === "" ? "" : String(v).replace(".", ","));
@@ -228,13 +243,20 @@ function OcModal({ obra, oc, pags, ass, onClose, onCreated }: { obra: Obra; oc: 
           </div>
         )}
 
+        {!oc && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line/70 bg-surface-2/40 p-3 text-[13px]">
+            <span className="flex-1 text-muted">Primeira vez? Veja uma OC preenchida de exemplo e depois troque pelos dados reais.</span>
+            <Button size="sm" variant="ghost" onClick={() => { setF((x) => ({ ...x, ...EXEMPLO.f })); setItens(EXEMPLO.itens.map((i) => ({ ...i }))); }}>Preencher com exemplo</Button>
+          </div>
+        )}
+
         <section className="grid gap-3 sm:grid-cols-2">
-          <Field label="Fornecedor" required><Input value={f.fornecedor_nome ?? ""} onChange={set("fornecedor_nome")} disabled={ro} /></Field>
-          <Field label="CNPJ do fornecedor"><Input value={f.fornecedor_cnpj ? maskCpfCnpj(f.fornecedor_cnpj) : ""} onChange={set("fornecedor_cnpj")} inputMode="numeric" disabled={ro} /></Field>
-          <Field label="Objeto (resumo)" required className="sm:col-span-2"><Input value={f.objeto ?? ""} onChange={set("objeto")} placeholder="Ex.: areia e cimento; Bianco 18 L" disabled={ro} /></Field>
+          <Field label="Fornecedor" required hint="Razão social ou nome da loja."><Input value={f.fornecedor_nome ?? ""} onChange={set("fornecedor_nome")} placeholder="Ex.: Casa do Construtor Ltda" disabled={ro} /></Field>
+          <Field label="CNPJ do fornecedor" hint="Sai no PDF e na nota fiscal."><Input value={f.fornecedor_cnpj ? maskCpfCnpj(f.fornecedor_cnpj) : ""} onChange={set("fornecedor_cnpj")} placeholder="00.000.000/0000-00" inputMode="numeric" disabled={ro} /></Field>
+          <Field label="Objeto (resumo)" required className="sm:col-span-2" hint="Uma linha com o que está sendo comprado. Aparece na lista e no relatório."><Input value={f.objeto ?? ""} onChange={set("objeto")} placeholder="Ex.: cimento, areia e tinta para a fachada" disabled={ro} /></Field>
           <Field label="Situação"><Select value={f.situacao} onChange={set("situacao")} disabled={ro} options={Object.entries(OC_SITUACAO).map(([v, x]) => ({ value: v, label: x.label }))} /></Field>
           <Field label="Data de emissão"><Input type="date" value={f.data_emissao ?? ""} onChange={set("data_emissao")} disabled={ro} /></Field>
-          <Field label="Solicitante"><Input value={f.solicitante ?? ""} onChange={set("solicitante")} disabled={!gestor} /></Field>
+          <Field label="Solicitante"><Input value={f.solicitante ?? ""} onChange={set("solicitante")} placeholder="Quem pediu a compra" disabled={!gestor} /></Field>
           <Field label="Data da compra"><Input type="date" value={f.data_compra ?? ""} onChange={set("data_compra")} disabled={!gestor} /></Field>
           <Field label="Forma de pagamento"><Input value={f.forma_pagamento ?? ""} onChange={set("forma_pagamento")} placeholder="Pix, boleto, cartão…" disabled={ro} /></Field>
           <Field label="Dados de pagamento"><Input value={f.dados_pagamento ?? ""} onChange={set("dados_pagamento")} placeholder="Chave Pix, banco…" disabled={ro} /></Field>
@@ -247,13 +269,18 @@ function OcModal({ obra, oc, pags, ass, onClose, onCreated }: { obra: Obra; oc: 
 
         <section>
           <h3 className="mb-2 text-sm font-semibold">Itens</h3>
+          <div className="mb-1 hidden grid-cols-[1fr_100px_80px_110px_36px] gap-2 px-1 text-[11.5px] text-muted sm:grid"><span>Descrição do material ou serviço</span><span>Unidade</span><span>Qtd.</span><span>Valor unit. (R$)</span><span /></div>
           <div className="space-y-2">
             {itens.map((i, k) => (
-              <div key={i.id ?? k} className="grid grid-cols-[1fr_70px] gap-2 rounded-xl border border-line/60 p-2 sm:grid-cols-[1fr_70px_80px_110px_36px] sm:border-0 sm:p-0">
-                <Input aria-label="Descrição" placeholder="Descrição" value={i.descricao} disabled={ro} onChange={(e) => setItens((l) => l.map((x, j) => (j === k ? { ...x, descricao: e.target.value } : x)))} />
-                <Input aria-label="Unidade" value={i.unidade} disabled={ro} onChange={(e) => setItens((l) => l.map((x, j) => (j === k ? { ...x, unidade: e.target.value } : x)))} />
-                <Input aria-label="Quantidade" inputMode="decimal" value={i.quantidade} disabled={ro} onChange={(e) => setItens((l) => l.map((x, j) => (j === k ? { ...x, quantidade: e.target.value } : x)))} />
-                <Input aria-label="Valor unitário" inputMode="decimal" placeholder="R$ unit." value={i.valor_unitario} disabled={ro} onChange={(e) => setItens((l) => l.map((x, j) => (j === k ? { ...x, valor_unitario: e.target.value } : x)))} />
+              <div key={i.id ?? k} className="grid grid-cols-[1fr_100px] gap-2 rounded-xl border border-line/60 p-2 sm:grid-cols-[1fr_100px_80px_110px_36px] sm:border-0 sm:p-0">
+                <Input aria-label="Descrição" placeholder="Ex.: Cimento CP II 50 kg" value={i.descricao} disabled={ro} onChange={(e) => setItens((l) => l.map((x, j) => (j === k ? { ...x, descricao: e.target.value } : x)))} />
+                <Select aria-label="Unidade" value={i.unidade} disabled={ro} options={optsUnidade(i.unidade)} onChange={(e) => setItens((l) => l.map((x, j) => (j === k ? { ...x, unidade: e.target.value } : x)))} />
+                <label className="grid gap-1"><span className="text-[11px] text-muted sm:hidden">Qtd.</span>
+                  <Input aria-label="Quantidade" inputMode="decimal" placeholder="Qtd." value={i.quantidade} disabled={ro} onChange={(e) => setItens((l) => l.map((x, j) => (j === k ? { ...x, quantidade: e.target.value } : x)))} />
+                </label>
+                <label className="grid gap-1"><span className="text-[11px] text-muted sm:hidden">Valor unit. (R$)</span>
+                  <Input aria-label="Valor unitário" inputMode="decimal" placeholder="R$ unit." value={i.valor_unitario} disabled={ro} onChange={(e) => setItens((l) => l.map((x, j) => (j === k ? { ...x, valor_unitario: e.target.value } : x)))} />
+                </label>
                 {!ro && <button aria-label="Remover item" className="grid h-11 w-9 place-items-center text-muted hover:text-bad" onClick={() => { if (i.id) setRemovidos((r) => [...r, i.id!]); setItens((l) => (l.length > 1 ? l.filter((_, j) => j !== k) : [vazio()])); }}><Trash2 className="h-4 w-4" /></button>}
               </div>
             ))}
