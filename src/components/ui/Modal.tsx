@@ -9,15 +9,19 @@ export function Modal({ open, onClose, title, children, footer, size = "md", bus
   open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; size?: "sm" | "md" | "lg" | "xl"; busy?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // onClose/busy em ref: se o efeito dependesse deles, cada re-render da tela de trás
+  // (onClose novo a cada render) devolvia o foco ao 1º campo — a tela subia no meio da digitação.
+  const latest = useRef({ onClose, busy });
+  latest.current = { onClose, busy };
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !latest.current.busy) latest.current.onClose(); };
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
-    setTimeout(() => ref.current?.querySelector<HTMLElement>("input,select,textarea,button:not([data-close])")?.focus(), 30);
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; prev?.focus?.(); };
-  }, [open, onClose, busy]);
+    const t = setTimeout(() => { if (!ref.current?.contains(document.activeElement)) ref.current?.querySelector<HTMLElement>("input,select,textarea,button:not([data-close])")?.focus(); }, 30);
+    return () => { clearTimeout(t); document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; prev?.focus?.(); };
+  }, [open]);
   if (!open) return null;
   const w = { sm: "sm:max-w-md", md: "sm:max-w-xl", lg: "sm:max-w-3xl", xl: "sm:max-w-5xl" }[size];
   return createPortal(

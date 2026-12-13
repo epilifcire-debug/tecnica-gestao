@@ -49,7 +49,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         toast.info("Seu perfil de acesso foi atualizado.");
       }
       roleRef.current = r;
-      setProfile(p as Profile); setRole(r); setUserId(uid); setStatus("ready");
+      // revalidação periódica sem mudança: mantém o mesmo objeto para não redesenhar o app inteiro
+      setProfile((old) => (old && JSON.stringify(old) === JSON.stringify(p) ? old : (p as Profile))); setRole(r); setUserId(uid); setStatus("ready");
       return "ready";
     } catch (e) {
       toast.error(friendlyError(e, "Não foi possível validar seu acesso."));
