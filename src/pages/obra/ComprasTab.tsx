@@ -107,7 +107,7 @@ export function ComprasTab({ obra, portal = false }: { obra: Obra; portal?: bool
       {portal && aPagar > 0 && (
         <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-4 text-sm">
           <Receipt className="h-5 w-5 shrink-0 text-muted" />
-          <span>{aPagar === 1 ? "1 ordem de compra tem saldo a pagar." : `${aPagar} ordens de compra têm saldo a pagar.`} Depois de pagar, abra a OC e use <b>Anexar comprovante</b>.</span>
+          <span>{aPagar === 1 ? "1 ordem de compra tem saldo a pagar." : `${aPagar} ordens de compra têm saldo a pagar.`} Depois de pagar, baixe o comprovante em PDF no app do banco, abra a OC e use <b>Anexar comprovante</b>.</span>
         </div>
       )}
 
@@ -418,13 +418,23 @@ function PagamentoModal({ oc, obraId, saldo, cliente, onClose }: { oc: Row; obra
     <Modal open onClose={onClose} size="sm" busy={salvar.isPending} title={cliente ? `Comprovante de pagamento — ${ocNumero(oc)}` : `Pagamento — ${ocNumero(oc)}`}
       footer={<div className="flex w-full justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={salvar.isPending} onClick={() => salvar.mutate(undefined)}>{cliente ? "Enviar comprovante" : "Lançar pagamento"}</Button></div>}>
       <div className="grid gap-3">
-        {cliente && <p className="text-[13px] text-muted">Depois de pagar o fornecedor, informe a data e o valor e anexe o comprovante (Pix, boleto ou recibo).</p>}
+        {cliente && (
+          <div className="rounded-xl border border-pearl/30 bg-pearl/5 p-3 text-[13px]">
+            <p className="font-medium">Melhor forma de enviar o comprovante</p>
+            <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-muted">
+              <li>Depois de pagar, abra o comprovante no app do seu banco.</li>
+              <li>Toque em <b className="text-ink">Compartilhar</b> ou <b className="text-ink">Baixar</b> e salve como <b className="text-ink">PDF</b>.</li>
+              <li>Aqui, toque em <b className="text-ink">Anexar comprovante</b>, escolha o PDF salvo e confira a data e o valor.</li>
+            </ol>
+            <p className="mt-1.5 text-[12px] text-muted">O PDF do banco é mais legível e tem validade como prova de pagamento. Use foto ou print só se o banco não gerar PDF.</p>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Data"><Input type="date" value={data} onChange={(e) => setData(e.target.value)} /></Field>
           <Field label="Valor (R$)" required><Input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} /></Field>
         </div>
         {!cliente && <Switch checked={comprovado} onChange={setComprovado} label="Pagamento comprovado" />}
-        <Field label="Comprovante" required={cliente} hint="PDF ou foto, até 10 MB.">
+        <Field label="Comprovante" required={cliente} hint={cliente ? "De preferência o PDF baixado do app do banco (até 10 MB)." : "PDF ou foto, até 10 MB."}>
           <label className="chip w-full cursor-pointer justify-center"><Upload className="h-4 w-4" />{arq ? arq.name : "Anexar comprovante"}
             <input type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png,.webp,image/*" onChange={(e) => setArq(e.target.files?.[0] ?? null)} /></label>
         </Field>
