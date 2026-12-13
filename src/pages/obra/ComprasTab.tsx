@@ -8,6 +8,7 @@ import { isGestor } from "@/auth/permissions";
 import { useList, useSave } from "@/lib/hooks";
 import { friendlyError, UserError } from "@/lib/errors";
 import { date, maskCpfCnpj, money, today } from "@/lib/format";
+import { lerComprovante, type Leitura } from "@/lib/comprovante";
 import { OC_PAG_LABEL, OC_SITUACAO, ocNumero, ocPagamentos, resumoCustos } from "@/lib/oc";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Layout";
@@ -402,6 +403,20 @@ function PagamentoModal({ oc, obraId, saldo, cliente, onClose }: { oc: Row; obra
   const [comprovado, setComprovado] = useState(true);
   const [obs, setObs] = useState("");
   const [arq, setArq] = useState<File | null>(null);
+  const [lendo, setLendo] = useState(false);
+  const [leitura, setLeitura] = useState<Leitura | "sem" | null>(null);
+  const escolher = async (f: File | null) => {
+    setArq(f); setLeitura(null);
+    if (!f) return;
+    setLendo(true);
+    try {
+      const r = await lerComprovante(f);
+      if (r?.valor) setValor(br(r.valor.toFixed(2)));
+      if (r?.data) setData(r.data);
+      setLeitura(r ?? "sem");
+    } catch { setLeitura("sem"); } finally { setLendo(false); }
+  };
+  const lido = leitura && leitura !== "sem" ? leitura : null;
   const salvar = useSave(async () => {
     const v = num(valor);
     if (v <= 0) throw new UserError("Informe o valor pago.");
@@ -416,7 +431,7 @@ function PagamentoModal({ oc, obraId, saldo, cliente, onClose }: { oc: Row; obra
   }, { invalidate: TABELAS, success: cliente ? "Comprovante enviado. A Técnica já pode ver o pagamento." : "Pagamento lançado.", onDone: onClose });
   return (
     <Modal open onClose={onClose} size="sm" busy={salvar.isPending} title={cliente ? `Comprovante de pagamento — ${ocNumero(oc)}` : `Pagamento — ${ocNumero(oc)}`}
-      footer={<div className="flex w-full justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={salvar.isPending} onClick={() => salvar.mutate(undefined)}>{cliente ? "Enviar comprovante" : "Lançar pagamento"}</Button></div>}>
+      footer={<div className="flex w-full justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={salvar.isPending} disabled={lendo} onClick={() => salvar.mutate(undefined)}>{cliente ? "Enviar comprovante" : "Lançar pagamento"}</Button></div>}>
       <div className="grid gap-3">
         {cliente && (
           <div className="rounded-xl border border-pearl/30 bg-pearl/5 p-3 text-[13px]">
@@ -424,20 +439,34 @@ function PagamentoModal({ oc, obraId, saldo, cliente, onClose }: { oc: Row; obra
             <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-muted">
               <li>Depois de pagar, abra o comprovante no app do seu banco.</li>
               <li>Toque em <b className="text-ink">Compartilhar</b> ou <b className="text-ink">Baixar</b> e salve como <b className="text-ink">PDF</b>.</li>
-              <li>Aqui, toque em <b className="text-ink">Anexar comprovante</b>, escolha o PDF salvo e confira a data e o valor.</li>
+              <li>Aqui, toque em <b className="text-ink">Anexar comprovante</b> e escolha o PDF salvo. O app lê a data e o valor sozinho; é só conferir e enviar.</li>
             </ol>
             <p className="mt-1.5 text-[12px] text-muted">O PDF do banco é mais legível e tem validade como prova de pagamento. Use foto ou print só se o banco não gerar PDF.</p>
           </div>
         )}
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Data"><Input type="date" value={data} onChange={(e) => setData(e.target.value)} /></Field>
-          <Field label="Valor (R$)" required><Input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} /></Field>
-        </div>
-        {!cliente && <Switch checked={comprovado} onChange={setComprovado} label="Pagamento comprovado" />}
         <Field label="Comprovante" required={cliente} hint={cliente ? "De preferência o PDF baixado do app do banco (até 10 MB)." : "PDF ou foto, até 10 MB."}>
           <label className="chip w-full cursor-pointer justify-center"><Upload className="h-4 w-4" />{arq ? arq.name : "Anexar comprovante"}
-            <input type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png,.webp,image/*" onChange={(e) => setArq(e.target.files?.[0] ?? null)} /></label>
+            <input type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png,.webp,image/*" onChange={(e) => escolher(e.target.files?.[0] ?? null)} /></label>
         </Field>
+        <div aria-live="polite" className="empty:hidden">
+          {lendo && <p className="text-[13px] text-muted">Lendo o comprovante…</p>}
+          {lido && (
+            <p className="rounded-xl border border-ok/40 bg-ok/10 p-2.5 text-[13px]">
+              Lido do comprovante: {lido.valor ? <b>{money(lido.valor)}</b> : "valor não encontrado"}{lido.data ? <> em <b>{date(lido.data)}</b></> : ""}. Confira antes de enviar.
+            </p>
+          )}
+          {lido?.valor && saldo > 0 && Math.abs(lido.valor - saldo) > 0.009 && (
+            <p className="mt-2 rounded-xl border border-warn/40 bg-warn/10 p-2.5 text-[13px]">
+              O comprovante mostra {money(lido.valor)} e o saldo desta OC é {money(saldo)}. Se foi um pagamento parcial, pode enviar; se não, confira se é o arquivo certo.
+            </p>
+          )}
+          {leitura === "sem" && <p className="text-[13px] text-muted">Não deu para ler este arquivo automaticamente. Preencha a data e o valor.</p>}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Data do pagamento"><Input type="date" value={data} onChange={(e) => setData(e.target.value)} /></Field>
+          <Field label="Valor pago (R$)" required><Input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} /></Field>
+        </div>
+        {!cliente && <Switch checked={comprovado} onChange={setComprovado} label="Pagamento comprovado" />}
         <Field label="Observação"><Input value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: entrada de 50%" /></Field>
       </div>
     </Modal>
