@@ -1,8 +1,8 @@
 -- =====================================================================
--- TÉCNICA ENGENHARIA — SETUP COMPLETO DO BANCO (v2.3.0)
+-- TÉCNICA ENGENHARIA — SETUP COMPLETO DO BANCO (v2.4.0)
 -- Cole TUDO no Supabase → SQL Editor → Run (projeto novo, vazio).
--- Junta as 9 migrations de supabase/migrations/, na ordem.
--- Banco já criado antes? Rode só sql/02_ordens_compra.sql.
+-- Junta as 11 migrations de supabase/migrations/, na ordem.
+-- Banco já criado antes? Rode só os arquivos de sql/ que ainda não rodou.
 -- =====================================================================
 
 -- >>>>> 20261119000100_base_auth_perfis.sql
@@ -1986,3 +1986,118 @@ create trigger oc_pagamentos_audit after insert or update or delete on public.oc
 drop trigger if exists oc_assinaturas_audit on public.oc_assinaturas;
 create trigger oc_assinaturas_audit after insert or update or delete on public.oc_assinaturas
   for each row execute function public.tg_audit();
+
+-- >>>>> 20261211000200_login_seguro.sql
+-- =====================================================================
+-- 0010 · Login por usuário sem expor e-mail
+-- Antes: login_email(login) era aberta a quem não entrou e devolvia o
+-- e-mail real de qualquer nome de usuário (dava para descobrir e-mails).
+-- Agora: login_email(login, senha) só devolve o e-mail de acesso quando a
+-- senha confere. Sem senha certa, a resposta é sempre nula (mesma mensagem
+-- genérica na tela), tenha ou não o usuário. Limite: 10 tentativas erradas
+-- por usuário a cada 15 minutos.
+-- O login por usuário OU e-mail continua funcionando igual para quem usa.
+-- =====================================================================
+
+create table if not exists public.login_tentativas (
+  id        bigint generated always as identity primary key,
+  login     text not null,
+  criado_em timestamptz not null default now()
+);
+create index if not exists login_tentativas_login_idx on public.login_tentativas (login, criado_em desc);
+alter table public.login_tentativas enable row level security;
+revoke all on public.login_tentativas from public, anon, authenticated;
+
+create or replace function public.login_email(p_login text, p_senha text)
+returns text language plpgsql volatile security definer set search_path = '' as $$
+declare
+  l text := lower(trim(coalesce(p_login, '')));
+  v_email text;
+  v_hash  text;
+  v_ativo boolean;
+begin
+  if l = '' or length(l) > 254 or coalesce(p_senha, '') = '' or length(p_senha) > 200 then return null; end if;
+  -- e-mail digitado: nada a resolver (não consulta nem confirma nada)
+  if position('@' in l) > 0 then return l; end if;
+
+  delete from public.login_tentativas where criado_em < now() - interval '1 day';
+  if (select count(*) from public.login_tentativas
+       where login = l and criado_em > now() - interval '15 minutes') >= 10 then
+    raise exception 'Muitas tentativas. Aguarde alguns minutos e tente novamente.' using errcode = 'P0001';
+  end if;
+
+  select u.email, u.encrypted_password, p.ativo
+    into v_email, v_hash, v_ativo
+    from public.profiles p join auth.users u on u.id = p.id
+   where p.username = l;
+
+  if v_hash is null or v_hash = '' then
+    perform extensions.crypt(p_senha, extensions.gen_salt('bf'));  -- mesmo tempo de resposta
+    insert into public.login_tentativas (login) values (l);
+    return null;
+  end if;
+  if extensions.crypt(p_senha, v_hash) <> v_hash then
+    insert into public.login_tentativas (login) values (l);
+    return null;
+  end if;
+
+  -- senha certa: só agora pode dizer que o acesso está desativado
+  if not coalesce(v_ativo, false) then
+    raise exception 'Seu acesso está desativado. Procure o administrador.' using errcode = 'P0001';
+  end if;
+  delete from public.login_tentativas where login = l;
+  return v_email;
+end $$;
+revoke execute on function public.login_email(text, text) from public;
+grant execute on function public.login_email(text, text) to anon, authenticated;
+
+-- a versão antiga, que devolvia o e-mail sem senha, sai do ar
+drop function if exists public.login_email(text);
+
+notify pgrst, 'reload schema';
+
+-- >>>>> 20261213000100_oc_pagamento_cliente.sql
+-- =====================================================================
+-- Cliente anexa o comprovante depois de pagar a OC (v2.4.0)
+-- - cliente da obra lança o pagamento de uma OC emitida, sempre com comprovante
+-- - o pagamento fica marcado como "enviado pelo cliente"; só o gestor edita/exclui
+-- =====================================================================
+
+alter table public.oc_pagamentos add column if not exists enviado_por_cliente boolean not null default false;
+
+create or replace function public.tg_oc_pag_origem()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  new.enviado_por_cliente := coalesce(public.current_app_role() = 'cliente', false);
+  if new.enviado_por_cliente then
+    new.comprovado := true;            -- comprovante anexado = pagamento comprovado
+    new.created_by := auth.uid();
+  end if;
+  return new;
+end $$;
+drop trigger if exists oc_pagamentos_origem on public.oc_pagamentos;
+create trigger oc_pagamentos_origem before insert on public.oc_pagamentos
+  for each row execute function public.tg_oc_pag_origem();
+
+-- cliente só insere: OC emitida que ele enxerga, comprovante na pasta daquela OC
+drop policy if exists oc_pag_insert_cliente on public.oc_pagamentos;
+create policy oc_pag_insert_cliente on public.oc_pagamentos for insert to authenticated
+  with check (
+    public.current_app_role() = 'cliente'
+    and comprovante_path is not null
+    and exists (select 1 from public.ordens_compra o
+                 where o.id = oc_id and o.situacao = 'emitida'
+                   and comprovante_path like o.obra_id::text || '/oc/' || o.id::text || '/%')
+  );
+
+-- Storage: cliente envia comprovante só para obras/{obra}/oc/{oc}/ de uma OC que ele vê
+drop policy if exists "obras: upload por quem edita a obra" on storage.objects;
+create policy "obras: upload por quem edita a obra" on storage.objects for insert to authenticated
+  with check (bucket_id = 'obras' and (
+    (public.can_edit_obra(public.try_uuid((storage.foldername(name))[1]))
+       and ((storage.foldername(name))[2] is distinct from 'oc' or public.is_gestor()))
+    or ((storage.foldername(name))[2] = 'oc' and public.current_app_role() = 'cliente'
+       and exists (select 1 from public.ordens_compra o              -- RLS: só OC emitida da obra dele
+                    where o.id = public.try_uuid((storage.foldername(name))[3])
+                      and o.obra_id = public.try_uuid((storage.foldername(name))[1])))
+  ));

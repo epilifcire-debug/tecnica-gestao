@@ -329,7 +329,7 @@ export async function pdfRelatorioCustos(obra: Row, cliente: Row | null, ocs: Ro
       body: pagos.map((p) => {
         const o = r.linhas.find((l) => l.o.id === p.oc_id)!;
         return [pad(o.o.numero ?? 0, 3), date(p.data), money(p.valor),
-          [p.comprovado ? "Comprovado" : "Informado, sem comprovante", o.saldo > 0 ? `Saldo ${money(o.saldo)}` : "Quitado", p.recebedor && `Recebedor: ${p.recebedor}`, p.observacao].filter(Boolean).join(". ") + "."];
+          [p.comprovado ? (p.enviado_por_cliente ? "Comprovado (comprovante enviado pelo cliente)" : "Comprovado") : "Informado, sem comprovante", o.saldo > 0 ? `Saldo ${money(o.saldo)}` : "Quitado", p.recebedor && `Recebedor: ${p.recebedor}`, p.observacao].filter(Boolean).join(". ") + "."];
       }),
       styles: { fontSize: 8.6, cellPadding: 2.3, lineColor: [225, 225, 225] },
       headStyles: { fillColor: [60, 60, 66], textColor: [245, 245, 245] }, columnStyles: { 0: { cellWidth: 13 }, 1: { cellWidth: 22 }, 2: { cellWidth: 28, halign: "right" } },

@@ -122,10 +122,12 @@ insert into auth.users (id,email,raw_user_meta_data,raw_app_meta_data) values ('
 select pg_temp.ok((select username from profiles where id='00000000-0000-0000-0000-000000000011')='joaquim','username gravado em minúsculo');
 select pg_temp.ok((select email from profiles where id='00000000-0000-0000-0000-000000000011') is null,'usuário sem e-mail fica sem e-mail no perfil');
 select pg_temp.ok((select username from profiles where id='00000000-0000-0000-0000-00000000000a')='master','username gerado a partir do e-mail');
+update auth.users set encrypted_password = extensions.crypt('senha123', extensions.gen_salt('bf')) where id='00000000-0000-0000-0000-000000000011';
 set role anon;
-select pg_temp.ok(login_email('JOAQUIM')='joaquim@usuarios.tecnica.local','anônimo resolve login por usuário');
-select pg_temp.ok(login_email('Fulano@Email.com')='fulano@email.com','login por e-mail passa direto');
-select pg_temp.ok(login_email('naoexiste') is null,'usuário inexistente retorna nulo');
+select pg_temp.ok(login_email('JOAQUIM','senha123')='joaquim@usuarios.tecnica.local','anônimo resolve login por usuário com a senha certa');
+select pg_temp.ok(login_email('joaquim','errada') is null,'senha errada não revela o e-mail');
+select pg_temp.ok(login_email('Fulano@Email.com','x')='fulano@email.com','login por e-mail passa direto');
+select pg_temp.ok(login_email('naoexiste','x') is null,'usuário inexistente retorna nulo');
 reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000011';
 do $$ begin
@@ -192,6 +194,26 @@ end $$;
 reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
 select pg_temp.ok((select count(*) from storage.objects where name like '%/oc/%')=1,'cliente lê comprovante da OC dele');
+reset role;
+-- cliente anexa comprovante após pagar
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+insert into storage.objects (bucket_id,name) values ('obras','20000000-0000-0000-0000-000000000001/oc/40000000-0000-0000-0000-000000000002/pix.pdf');
+insert into oc_pagamentos (oc_id,valor,comprovado,comprovante_path) values ('40000000-0000-0000-0000-000000000002',120,false,'20000000-0000-0000-0000-000000000001/oc/40000000-0000-0000-0000-000000000002/pix.pdf');
+select pg_temp.ok(true,'cliente envia comprovante e lança pagamento');
+reset role;
+select pg_temp.ok((select comprovado and enviado_por_cliente from oc_pagamentos where valor=120),'pagamento do cliente fica comprovado e marcado');
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+do $$ begin
+  begin insert into oc_pagamentos (oc_id,valor) values ('40000000-0000-0000-0000-000000000002',10); raise exception 'X';
+  exception when insufficient_privilege then raise notice 'ok  cliente não lança pagamento sem comprovante'; end;
+  begin insert into oc_pagamentos (oc_id,valor,comprovante_path) values ('40000000-0000-0000-0000-000000000002',10,'20000000-0000-0000-0000-000000000002/oc/x/y.pdf'); raise exception 'X';
+  exception when insufficient_privilege then raise notice 'ok  comprovante fora da pasta da OC é recusado'; end;
+  begin insert into oc_pagamentos (oc_id,valor,comprovante_path) values ('40000000-0000-0000-0000-000000000003',10,'20000000-0000-0000-0000-000000000001/oc/40000000-0000-0000-0000-000000000003/a.pdf'); raise exception 'X';
+  exception when insufficient_privilege then raise notice 'ok  cliente não paga OC em preparação'; end;
+  begin update oc_pagamentos set valor=1 where valor=120; if found then raise exception 'X'; end if; raise notice 'ok  cliente não altera pagamento'; end;
+  begin insert into storage.objects (bucket_id,name) values ('obras','20000000-0000-0000-0000-000000000001/fotos/z.jpg'); raise exception 'X';
+  exception when insufficient_privilege then raise notice 'ok  cliente não envia arquivo fora da pasta de OC'; end;
+end $$;
 reset role;
 delete from ordens_compra where id='40000000-0000-0000-0000-000000000001';
 select pg_temp.ok(true,'excluir OC remove itens e assinaturas');

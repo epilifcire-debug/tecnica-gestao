@@ -98,6 +98,10 @@ function canWrite(table: string, r: Row, op: "insert" | "update" | "delete"): bo
   const u = me();
   if (!u.role) return false;
   if (isGestor()) return true;
+  if (u.role === "cliente" && table === "oc_pagamentos" && op === "insert") {
+    const o = db.ordens_compra.find((x) => x.id === r.oc_id);
+    return !!o && visible("ordens_compra", o) && String(r.comprovante_path ?? "").startsWith(`${o.obra_id}/oc/${o.id}/`);
+  }
   if (u.role !== "colaborador") return table === "profiles" && op === "update" && r.id === u.id;
   switch (table) {
     case "profiles": return op === "update" && r.id === u.id;
@@ -147,6 +151,7 @@ function before(table: string, r: Row, old?: Row) {
   if (table === "empresa_config" && old && me().role !== "admin_master" &&
     ["assinatura_visivel", "assinatura_texto", "assinatura_link"].some((k) => r[k] !== old[k]))
     throw perm("Somente o Administrador Master altera a assinatura EFCsys.");
+  if (table === "oc_pagamentos" && !old) { r.enviado_por_cliente = me().role === "cliente"; if (r.enviado_por_cliente) r.comprovado = true; }
   if (table === "oc_itens") {
     if (db.oc_assinaturas.some((a) => a.oc_id === (r.oc_id ?? old?.oc_id))) throw perm("OC assinada: revogue as assinaturas para alterar os itens.");
     r.subtotal = Math.round(Number(r.quantidade) * Number(r.valor_unitario) * 100) / 100;

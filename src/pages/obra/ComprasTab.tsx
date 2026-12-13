@@ -51,7 +51,7 @@ function providencias(ocs: Row[], pags: Row[], ass: Row[]) {
     const f: string[] = [];
     if (!o.fornecedor_cnpj) f.push("informar o CNPJ do fornecedor");
     if (p.informado > 0) f.push(`anexar o comprovante do pagamento informado (${money(p.informado)})`);
-    if (p.saldo > 0 && p.status !== "parcial") f.push(`confirmar o pagamento de ${money(p.saldo)}`);
+    if (p.saldo > 0 && o.situacao === "emitida") f.push(`cliente pagar ${money(p.saldo)} e anexar o comprovante no app`);
     if (o.situacao === "rascunho") f.push("concluir e emitir a OC");
     else if (!ass.some((a) => a.oc_id === o.id && a.parte === "cliente")) f.push("colher a assinatura do cliente");
     if (f.length) out.push(`${ocNumero(o).replace(/\/\d+$/, "")} (${o.fornecedor_nome}): ${f.join("; ")}.`);
@@ -88,6 +88,7 @@ export function ComprasTab({ obra, portal = false }: { obra: Obra; portal?: bool
   };
 
   const pendentesCliente = lista.filter((o) => o.situacao === "emitida" && !ass.some((a) => a.oc_id === o.id && a.parte === "cliente")).length;
+  const aPagar = lista.filter((o) => o.situacao === "emitida" && ocPagamentos(o, pags).saldo > 0).length;
 
   return (
     <div className="space-y-4">
@@ -101,6 +102,12 @@ export function ComprasTab({ obra, portal = false }: { obra: Obra; portal?: bool
         <div className="flex items-center gap-3 rounded-2xl border border-pearl/40 bg-pearl/10 p-4 text-sm">
           <PenLine className="h-5 w-5 shrink-0 text-pearl-soft" />
           <span>{pendentesCliente === 1 ? "1 ordem de compra aguarda" : `${pendentesCliente} ordens de compra aguardam`} a sua assinatura.</span>
+        </div>
+      )}
+      {portal && aPagar > 0 && (
+        <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-4 text-sm">
+          <Receipt className="h-5 w-5 shrink-0 text-muted" />
+          <span>{aPagar === 1 ? "1 ordem de compra tem saldo a pagar." : `${aPagar} ordens de compra têm saldo a pagar.`} Depois de pagar, abra a OC e use <b>Anexar comprovante</b>.</span>
         </div>
       )}
 
@@ -267,13 +274,14 @@ function OcModal({ obra, oc, pags, ass, onClose, onCreated }: { obra: Obra; oc: 
             <div className="mb-2 flex items-center justify-between">
               <h3 className="text-sm font-semibold">Pagamentos</h3>
               {gestor && <Button size="sm" variant="ghost" icon={<Receipt className="h-4 w-4" />} onClick={() => setPagando(true)}>Lançar pagamento</Button>}
+              {minhaParte === "cliente" && oc.situacao === "emitida" && (p?.saldo ?? 0) > 0 && <Button size="sm" variant="outline-pearl" icon={<Upload className="h-4 w-4" />} onClick={() => setPagando(true)}>Anexar comprovante</Button>}
             </div>
             {!meusPags.length ? <p className="text-sm text-muted">Nenhum pagamento lançado.</p> : (
               <ul className="divide-y divide-line/50 text-sm">
                 {meusPags.map((pg) => (
                   <li key={pg.id} className="flex items-center gap-3 py-2">
                     <span className="w-20 text-muted">{date(pg.data)}</span>
-                    <span className="flex-1">{pg.comprovado ? "Comprovado" : "Informado, sem comprovante"}{pg.observacao ? ` · ${pg.observacao}` : ""}</span>
+                    <span className="flex-1">{pg.comprovado ? "Comprovado" : "Informado, sem comprovante"}{pg.enviado_por_cliente ? " · enviado pelo cliente" : ""}{pg.observacao ? ` · ${pg.observacao}` : ""}</span>
                     {pg.comprovante_path && <button className="text-pearl-soft underline-offset-2 hover:underline" onClick={() => openFile("obras", pg.comprovante_path)}>comprovante</button>}
                     <span className="font-medium tabular-nums">{money(pg.valor)}</span>
                     {gestor && <button aria-label="Remover pagamento" className="text-muted hover:text-bad" onClick={async () => { if (await confirm({ title: "Remover este pagamento?", confirm: "Remover", danger: true })) tirarPag.mutate(pg.id); }}><Trash2 className="h-4 w-4" /></button>}
@@ -309,7 +317,7 @@ function OcModal({ obra, oc, pags, ass, onClose, onCreated }: { obra: Obra; oc: 
       </div>
 
       {assinando && oc && <AssinarModal oc={oc} nome={profile?.nome ?? ""} onClose={() => setAssinando(false)} />}
-      {pagando && oc && <PagamentoModal oc={oc} obraId={obra.id} saldo={p?.saldo ?? 0} onClose={() => setPagando(false)} />}
+      {pagando && oc && <PagamentoModal oc={oc} obraId={obra.id} saldo={p?.saldo ?? 0} cliente={!gestor} onClose={() => setPagando(false)} />}
     </Modal>
   );
 }
@@ -360,7 +368,8 @@ function AssinarModal({ oc, nome: nome0, onClose }: { oc: Row; nome: string; onC
 }
 
 // ====================================================================== pagamento
-function PagamentoModal({ oc, obraId, saldo, onClose }: { oc: Row; obraId: string; saldo: number; onClose: () => void }) {
+/** Gestor lança qualquer pagamento; o cliente informa o que pagou anexando o comprovante (obrigatório). */
+function PagamentoModal({ oc, obraId, saldo, cliente, onClose }: { oc: Row; obraId: string; saldo: number; cliente: boolean; onClose: () => void }) {
   const [data, setData] = useState(today());
   const [valor, setValor] = useState(saldo ? br(saldo.toFixed(2)) : "");
   const [comprovado, setComprovado] = useState(true);
@@ -369,26 +378,28 @@ function PagamentoModal({ oc, obraId, saldo, onClose }: { oc: Row; obraId: strin
   const salvar = useSave(async () => {
     const v = num(valor);
     if (v <= 0) throw new UserError("Informe o valor pago.");
+    if (cliente && !arq) throw new UserError("Anexe o comprovante do pagamento.");
     let path: string | null = null;
     if (arq) {
       if (arq.size > 10 * 1024 * 1024) throw new UserError("Comprovante com mais de 10 MB.");
       path = `${obraId}/oc/${oc.id}/${Date.now()}-${arq.name.replace(/[^\w.-]+/g, "_")}`;
       await api().upload("obras", path, arq);
     }
-    return api().insert("oc_pagamentos", { oc_id: oc.id, data, valor: v, comprovado: comprovado || !!path, comprovante_path: path, recebedor: oc.fornecedor_nome, observacao: obs.trim() || null });
-  }, { invalidate: TABELAS, success: "Pagamento lançado.", onDone: onClose });
+    return api().insert("oc_pagamentos", { oc_id: oc.id, data, valor: v, comprovado: cliente || comprovado || !!path, comprovante_path: path, recebedor: oc.fornecedor_nome, observacao: obs.trim() || null });
+  }, { invalidate: TABELAS, success: cliente ? "Comprovante enviado. A Técnica já pode ver o pagamento." : "Pagamento lançado.", onDone: onClose });
   return (
-    <Modal open onClose={onClose} size="sm" busy={salvar.isPending} title={`Pagamento — ${ocNumero(oc)}`}
-      footer={<div className="flex w-full justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={salvar.isPending} onClick={() => salvar.mutate(undefined)}>Lançar pagamento</Button></div>}>
+    <Modal open onClose={onClose} size="sm" busy={salvar.isPending} title={cliente ? `Comprovante de pagamento — ${ocNumero(oc)}` : `Pagamento — ${ocNumero(oc)}`}
+      footer={<div className="flex w-full justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={salvar.isPending} onClick={() => salvar.mutate(undefined)}>{cliente ? "Enviar comprovante" : "Lançar pagamento"}</Button></div>}>
       <div className="grid gap-3">
+        {cliente && <p className="text-[13px] text-muted">Depois de pagar o fornecedor, informe a data e o valor e anexe o comprovante (Pix, boleto ou recibo).</p>}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Data"><Input type="date" value={data} onChange={(e) => setData(e.target.value)} /></Field>
           <Field label="Valor (R$)" required><Input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} /></Field>
         </div>
-        <Switch checked={comprovado} onChange={setComprovado} label="Pagamento comprovado" />
-        <Field label="Comprovante" hint="PDF ou imagem, até 10 MB.">
+        {!cliente && <Switch checked={comprovado} onChange={setComprovado} label="Pagamento comprovado" />}
+        <Field label="Comprovante" required={cliente} hint="PDF ou foto, até 10 MB.">
           <label className="chip w-full cursor-pointer justify-center"><Upload className="h-4 w-4" />{arq ? arq.name : "Anexar comprovante"}
-            <input type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={(e) => setArq(e.target.files?.[0] ?? null)} /></label>
+            <input type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png,.webp,image/*" onChange={(e) => setArq(e.target.files?.[0] ?? null)} /></label>
         </Field>
         <Field label="Observação"><Input value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: entrada de 50%" /></Field>
       </div>
