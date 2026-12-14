@@ -140,12 +140,14 @@ export default function Dashboard() {
 
 function Delta({ v, invert }: { v: number | null | undefined; invert?: boolean }) {
   if (v === null || v === undefined || !isFinite(v)) return null;
+  // Sem variação (0% depois do arredondamento): seta neutra e cinza, sem sugerir alta ou queda.
+  const flat = Math.round(Math.abs(v)) === 0;
   const up = v >= 0;
   const good = invert ? !up : up;
-  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  const Icon = flat ? ArrowRight : up ? ArrowUpRight : ArrowDownRight;
   return (
     <p className="mt-1 text-[12.5px]">
-      <span className={clsx("inline-flex items-center gap-0.5 font-semibold", good ? "text-ok" : "text-red-400")}><Icon className="h-3.5 w-3.5" />{Math.abs(v).toFixed(0)}%</span>
+      <span className={clsx("inline-flex items-center gap-0.5 font-semibold", flat ? "text-muted" : good ? "text-ok" : "text-red-400")}><Icon className="h-3.5 w-3.5" />{Math.abs(v).toFixed(0)}%</span>
       <span className="ml-1 text-muted">vs. período ant.</span>
     </p>
   );

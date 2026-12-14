@@ -19,6 +19,8 @@ export interface Column {
 export interface FilterTab { value: string; label: string; opts?: ListOpts }
 
 export interface CrudConfig {
+  /** Gênero do substantivo em `singular` (padrão: feminino se terminar em "a"). */
+  genero?: "m" | "f";
   table: string; singular: string; title: string; eyebrow?: string; subtitle?: string;
   embed?: string[]; columns: Column[]; fields: FieldDef[]; defaults?: Row | (() => Row);
   searchCols?: string[]; order?: ListOpts["order"]; filters?: FilterTab[]; baseOpts?: ListOpts;
@@ -32,6 +34,12 @@ export interface CrudConfig {
   onRowClick?: (r: Row) => void;
   emptyText?: string;
   hideHeader?: boolean;
+}
+
+/** Concordância de gênero para os textos genéricos (Novo/Nova, cadastrado/cadastrada). */
+function g(c: CrudConfig) {
+  const f = (c.genero ?? (/a$/i.test(c.singular) ? "f" : "m")) === "f";
+  return { novo: f ? "Nova" : "Novo", nenhum: f ? "Nenhuma" : "Nenhum", o: f ? "a" : "o" };
 }
 
 export function CrudPage(c: CrudConfig) {
@@ -63,7 +71,7 @@ export function CrudPage(c: CrudConfig) {
     }
   }, [params, setParams, q.data, c]);
 
-  const del = useSave((id: string) => api().remove(c.table, id), { invalidate: [c.table], success: `${c.singular} excluído(a).` });
+  const del = useSave((id: string) => api().remove(c.table, id), { invalidate: [c.table], success: `${c.singular} excluíd${g(c).o}.` });
   const onDelete = async (r: Row) => {
     const ok = await confirm({ title: `Excluir ${c.singular.toLowerCase()}?`, text: c.deleteText?.(r) ?? "Esta ação não pode ser desfeita.", confirm: "Excluir", danger: true });
     if (ok) del.mutate(r.id);
@@ -77,7 +85,7 @@ export function CrudPage(c: CrudConfig) {
     <div className="animate-fade-up">
       {!c.hideHeader && (
         <PageHeader eyebrow={c.eyebrow} title={c.title} subtitle={c.subtitle}
-          actions={<>{c.headerActions}{c.canCreate !== false && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({})}>Novo(a) {c.singular.toLowerCase()}</Button>}</>} />
+          actions={<>{c.headerActions}{c.canCreate !== false && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({})}>{g(c).novo} {c.singular.toLowerCase()}</Button>}</>} />
       )}
       {c.hideHeader && c.canCreate !== false && (
         <div className="mb-3 flex justify-end"><Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({})}>Adicionar</Button></div>
@@ -94,7 +102,7 @@ export function CrudPage(c: CrudConfig) {
         )}
       </div>
 
-      <QueryView q={q} empty={<EmptyState title={t ? "Nenhum resultado para a busca." : c.emptyText ?? `Nenhum(a) ${c.singular.toLowerCase()} cadastrado(a).`}
+      <QueryView q={q} empty={<EmptyState title={t ? "Nenhum resultado para a busca." : c.emptyText ?? `${g(c).nenhum} ${c.singular.toLowerCase()} cadastrad${g(c).o}.`}
         action={!t && c.canCreate !== false ? <Button variant="secondary" size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({})}>Cadastrar</Button> : undefined} />}>
         {(rows: Row[]) => (
           <>
@@ -179,7 +187,7 @@ export function CrudForm({ c, row, onClose }: { c: CrudConfig; row: Row | null; 
   useEffect(() => { if (row) { setV(toForm(c.fields, row, isNew ? defaults : {})); setErrors({}); } }, [row]); // eslint-disable-line
 
   const save = useSave(async (payload: Row) => (isNew ? api().insert(c.table, payload) : api().update(c.table, row!.id, payload)), {
-    invalidate: [c.table], success: isNew ? `${c.singular} cadastrado(a) com sucesso.` : "Alterações salvas.", onDone: onClose,
+    invalidate: [c.table], success: isNew ? `${c.singular} cadastrad${g(c).o} com sucesso.` : "Alterações salvas.", onDone: onClose,
   });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -192,7 +200,7 @@ export function CrudForm({ c, row, onClose }: { c: CrudConfig; row: Row | null; 
     save.mutate(p);
   };
   return (
-    <Modal open={!!row} onClose={onClose} busy={save.isPending} title={isNew ? `Novo(a) ${c.singular.toLowerCase()}` : `Editar ${c.singular.toLowerCase()}`} size="lg"
+    <Modal open={!!row} onClose={onClose} busy={save.isPending} title={isNew ? `${g(c).novo} ${c.singular.toLowerCase()}` : `Editar ${c.singular.toLowerCase()}`} size="lg"
       footer={<>
         <Button variant="secondary" onClick={onClose} disabled={save.isPending}>Cancelar</Button>
         <Button type="submit" form={`f-${c.table}`} loading={save.isPending}>{isNew ? "Cadastrar" : "Salvar"}</Button>
