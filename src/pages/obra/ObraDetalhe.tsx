@@ -33,7 +33,7 @@ export default function ObraDetalhe() {
   const gestor = isGestor(role);
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab = (params.get("aba") as T) || "resumo";
+  const abaPedida = params.get("aba");
   const setTab = (t: T) => { params.set("aba", t); setParams(params, { replace: true }); };
   const q = useGet<Obra>("obras", id, ["cliente", "responsavel"]);
   const [edit, setEdit] = useState<Row | null>(null);
@@ -51,6 +51,8 @@ export default function ObraDetalhe() {
     ...(gestor ? [{ value: "financeiro" as T, label: "Financeiro" }, { value: "compras" as T, label: "Compras (OC)" }] : []),
     { value: "docs", label: "Documentos" }, { value: "equipe", label: "Equipe" },
   ];
+  // Aba inválida no endereço, ou de gestor para quem não é gestor: abre o Resumo em vez de tela vazia.
+  const tab: T = tabs.find((t) => t.value === abaPedida)?.value ?? "resumo";
 
   return (
     <div className="animate-fade-up">

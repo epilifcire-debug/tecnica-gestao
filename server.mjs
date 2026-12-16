@@ -46,7 +46,9 @@ async function send(res, file, path) {
 
 createServer(async (req, res) => {
   try {
-    const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
+    let path;
+    try { path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname); }
+    catch { res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end("Endereço inválido"); return; }
     if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405).end(); return; }
     if (path === "/version.json") { res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store, max-age=0", "CDN-Cache-Control": "no-store", ...SEC }).end(VERSAO); return; }
     if (path === "/health") { res.writeHead(200, { "Content-Type": "text/plain" }).end("ok\n"); return; }
