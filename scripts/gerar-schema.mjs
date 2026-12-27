@@ -19,7 +19,7 @@ const raiz = new URL("../", import.meta.url);
 const ler = (p) => readFileSync(new URL(p, raiz), "utf8");
 const cab = "-- GERADO por scripts/gerar-schema.mjs a partir de supabase/SETUP_COMPLETO.sql. Não editar à mão.\n";
 let sql = trocar(ler("supabase/SETUP_COMPLETO.sql"));
-// a extensão é criada pelo admin (db/admin/papeis.sql); o dono não tem permissão de banco inteiro
+// a extensão é criada pelo admin (scripts/papeis-admin.mjs); o dono não tem permissão de banco inteiro
 sql = sql.replace(/create extension if not exists pgcrypto with schema tecnica_ext;\n/, "");
 writeFileSync(new URL("db/002_tecnica.sql", raiz), cab + sql);
 writeFileSync("/tmp/tecnica-rls-teste.sql", trocar(ler("supabase/tests/01_rls_teste.sql")).replace(/\brole tecnica_autenticado\b/g, "role tecnica_autenticado"));
