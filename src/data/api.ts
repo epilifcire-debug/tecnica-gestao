@@ -37,7 +37,12 @@ export interface Api {
   onAuthChange(cb: (s: AuthSnapshot, event: string) => void): () => void;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
-  requestPasswordReset(email: string): Promise<void>;
+  /** Pede o código de 6 números (WhatsApp da conta, pelo bot). Resposta igual, exista ou não a conta. */
+  requestPasswordReset(login: string): Promise<void>;
+  /** Confere o código sem gastar (animação de acerto/erro). */
+  verifyResetCode(login: string, code: string): Promise<void>;
+  /** Confere de novo, grava a nova senha e já entra. */
+  confirmResetCode(login: string, code: string, password: string): Promise<void>;
   updatePassword(password: string): Promise<void>;
   loadAccess(userId: string): Promise<{ profile: Row | null; role: Role | null }>;
   watchAccess(userId: string, cb: () => void): () => void;
@@ -46,7 +51,7 @@ export interface Api {
 let impl: Api | null = null;
 export async function loadApi(): Promise<Api> {
   if (impl) return impl;
-  impl = IS_DEMO ? (await import("./demoApi")).demoApi : (await import("./supabaseApi")).supabaseApi;
+  impl = IS_DEMO ? (await import("./demoApi")).demoApi : (await import("./shardApi")).shardApi;
   return impl;
 }
 export function api(): Api {

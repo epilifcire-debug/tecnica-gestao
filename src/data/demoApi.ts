@@ -484,6 +484,8 @@ export const demoApi: Api = {
     listeners.forEach((l) => l({ user: null }, "SIGNED_OUT"));
   },
   async requestPasswordReset() { await wait(600); },
+  async verifyResetCode(_login, code) { await wait(400); if (code !== "123456") throw new Error("Código incorreto."); },
+  async confirmResetCode() { await wait(500); },
   async updatePassword() { await wait(500); },
   async loadAccess(userId) {
     const p = db.profiles.find((x) => x.id === userId) ?? null;

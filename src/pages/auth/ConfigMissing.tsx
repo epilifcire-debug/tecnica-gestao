@@ -14,7 +14,7 @@ export function ConfigMissing() {
       try {
         const r = await fetch(`${import.meta.env.BASE_URL}config.js?t=${Date.now()}`, { cache: "no-store" });
         const txt = r.ok ? await r.text() : "";
-        if (!parar && /SUPABASE_URL":"https:\/\//.test(txt)) location.reload();
+        if (!parar && /"BACKEND":"shard"/.test(txt)) location.reload();
       } catch { /* ainda publicando */ }
     };
     const id = setInterval(tentar, 10_000);
@@ -36,7 +36,7 @@ export function ConfigMissing() {
           <button className="h-11 rounded-xl bg-pearl-soft px-5 text-[15px] font-medium text-bg" onClick={() => location.reload()}>Tentar agora</button>
         </div>
         {import.meta.env.DEV && (
-          <p className="mt-6 text-[12px] text-muted">Dev: defina VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no .env.</p>
+          <p className="mt-6 text-[12px] text-muted">Dev: rode o servidor (node server.mjs) com DATABASE_URL no .env.</p>
         )}
         <p className="mt-10 text-[11px] text-muted/80">
           <a href="https://www.efcsys.com" target="_blank" rel="noreferrer" className="hover:text-pearl"><span className="opacity-70">by:</span> <span className="font-semibold">efcsys</span></a>

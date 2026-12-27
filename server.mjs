@@ -1,6 +1,6 @@
-// Servidor de produção (Shard Cloud): entrega o build do Vite (dist/), sem dependências.
-// - /config.js gerado das variáveis SUPABASE_URL e SUPABASE_ANON_KEY (lidas ao iniciar)
-// - /health para monitoramento
+// Servidor de produção (Shard Cloud): entrega o build do Vite (dist/) e a API do banco (server/api.mjs).
+// - /api/* fala com o Postgres da Shard (DATABASE_URL), com as policies do banco valendo por usuário
+// - /health para monitoramento (confere o banco)
 // - SPA: rotas desconhecidas caem no index.html
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -19,20 +19,13 @@ const TYPES = {
 };
 const SEC = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Frame-Options": "SAMEORIGIN" };
 
-// limpa espaços, aspas e barra final que costumam vir ao colar no painel
-const clean = (v) => String(v ?? "").trim().replace(/^["']|["']$/g, "").trim();
-const rawUrl = clean(process.env.SUPABASE_URL);
-// aproveita o primeiro endereço válido (corrige URL colada duas vezes, com /rest/v1, barra final etc.)
-const url = (rawUrl.match(/https:\/\/[a-z0-9-]+\.supabase\.(?:co|in)/i)?.[0] ?? rawUrl.replace(/\/+(rest\/v1)?\/?$/, "")).toLowerCase();
-if (url && url !== rawUrl) console.warn(`[tecnica] SUPABASE_URL ajustada de "${rawUrl}" para "${url}". Corrija no painel quando puder.`);
-const key = clean(process.env.SUPABASE_ANON_KEY);
-if (!url || !key) console.warn("[tecnica] AVISO: defina SUPABASE_URL e SUPABASE_ANON_KEY nas variáveis da Aplicação.");
-else if (!/^https:\/\/[a-z0-9-]+\.supabase\.(co|in)$/i.test(url) || /SEU-PROJETO/i.test(url))
-  console.warn(`[tecnica] AVISO: SUPABASE_URL parece inválida: "${url}" (esperado https://xxxx.supabase.co).`);
-else console.log(`[tecnica] Supabase: ${url} (chave anon com ${key.length} caracteres)`);
-if (/COLE_AQUI/i.test(key)) console.warn("[tecnica] AVISO: SUPABASE_ANON_KEY ainda é o texto de exemplo.");
+import { api, bancoOk } from "./server/api.mjs";
+import { migrar } from "./server/db.mjs";
+
+await migrar(); // aplica db/*.sql que ainda não rodaram (com trava)
 const VERSAO = JSON.stringify({ version: JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8")).version });
-const CONFIG = `window.__ENV__ = ${JSON.stringify({ SUPABASE_URL: url, SUPABASE_ANON_KEY: key })};\n`;
+// não entrega mais nada do Supabase: um PWA antigo no celular cai na tela de configuração e não grava mais lá
+const CONFIG = `window.__ENV__ = ${JSON.stringify({ BACKEND: "shard" })};\n`;
 
 const cacheFor = (p) =>
   p.startsWith("/assets/") ? "public, max-age=31536000, immutable"
@@ -49,9 +42,10 @@ createServer(async (req, res) => {
     let path;
     try { path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname); }
     catch { res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end("Endereço inválido"); return; }
+    if (await api(req, res, path)) return;
     if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405).end(); return; }
     if (path === "/version.json") { res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store, max-age=0", "CDN-Cache-Control": "no-store", ...SEC }).end(VERSAO); return; }
-    if (path === "/health") { res.writeHead(200, { "Content-Type": "text/plain" }).end("ok\n"); return; }
+    if (path === "/health") { const ok = await bancoOk(); res.writeHead(ok ? 200 : 503, { "Content-Type": "text/plain", "Cache-Control": "no-store" }).end(ok ? "ok\n" : "banco fora do ar\n"); return; }
     if (path === "/config.js") { res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "no-store, max-age=0", "CDN-Cache-Control": "no-store", "Cloudflare-CDN-Cache-Control": "no-store", ...SEC }).end(CONFIG); return; }
     const file = normalize(join(ROOT, path));
     if (!file.startsWith(ROOT)) { res.writeHead(403).end(); return; }

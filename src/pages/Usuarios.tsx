@@ -16,7 +16,6 @@ import { EmptyState, QueryView } from "@/components/ui/States";
 import { Modal, useConfirm } from "@/components/ui/Modal";
 import { FormGrid, toForm, validate, type FieldDef } from "@/components/crud/FormFields";
 import { digits } from "@/lib/format";
-import { IS_DEMO } from "@/lib/env";
 
 const ADMIN_ROLES: Role[] = ["admin_master", "administrador"];
 
@@ -48,8 +47,11 @@ export default function Usuarios() {
     catch (e) { toast.error(friendlyError(e)); }
   };
   const reset = async (u: Row) => {
-    if (!(await confirm({ title: "Enviar redefinição de senha?", text: u.email ? `Um link seguro será enviado para ${u.email}.` : "Este usuário não tem e-mail: use Editar → Definir nova senha.", confirm: "Enviar" }))) return;
-    try { await api().invoke("admin-users", { action: "reset_password", user_id: u.id }); toast.success("E-mail de redefinição enviado."); } catch (e) { toast.error(friendlyError(e)); }
+    if (!(await confirm({ title: "Gerar senha provisória?", text: `${u.nome} sai do sistema e passa a entrar com uma senha provisória de 6 números, válida por 48 horas. No primeiro acesso, cria a senha nova.`, confirm: "Gerar" }))) return;
+    try {
+      const r = await api().invoke<Row>("admin-users", { action: "reset_password", user_id: u.id });
+      toast.success(`Senha provisória de ${u.nome}: ${r.senha_provisoria}. Vale 48 horas; repasse para a pessoa.`, { duration: 120_000 });
+    } catch (e) { toast.error(friendlyError(e)); }
   };
 
   return (
@@ -105,9 +107,9 @@ function UserForm({ row, onClose, master, self }: { row: Row | null; onClose: ()
     { name: "cargo", label: "Cargo / função", hidden: (v) => v.role === "cliente" },
     { name: "role", label: "Perfil de acesso", type: "select", required: true, options: roleOpts, disabled: () => self, hint: self ? "Você não pode alterar o seu próprio perfil." : undefined },
     { name: "cliente_id", label: "Cliente vinculado", type: "ref", ref: { table: "clientes" }, required: true, hidden: (v) => v.role !== "cliente", hint: "O cliente verá somente as obras deste cadastro no Portal." },
-    { name: "senha_provisoria", label: "Senha provisória", type: "password", hidden: () => !isNew, hint: "Obrigatória sem e-mail. Com e-mail, deixe em branco para enviar convite.",
-      validate: (v, a) => (!a.email && !v ? "Informe uma senha (mín. 8) ou um e-mail." : v && String(v).length < 8 ? "Mínimo de 8 caracteres." : null) },
-    { name: "nova_senha", label: "Definir nova senha (opcional)", type: "password", hidden: () => isNew, hint: "Útil para quem não tem e-mail. Mínimo 8 caracteres.", validate: (v) => (v && String(v).length < 8 ? "Mínimo de 8 caracteres." : null) },
+    { name: "senha_provisoria", label: "Senha provisória (opcional)", type: "password", hidden: () => !isNew, hint: "Deixe em branco para o sistema gerar uma de 6 números. A pessoa troca no primeiro acesso.",
+      validate: (v) => (v && String(v).length < 6 ? "Mínimo de 6 caracteres." : null) },
+    { name: "nova_senha", label: "Definir senha provisória (opcional)", type: "password", hidden: () => isNew, hint: "Mínimo 6 caracteres. A pessoa troca no próximo acesso.", validate: (v) => (v && String(v).length < 6 ? "Mínimo de 6 caracteres." : null) },
     { name: "ativo", label: "Usuário ativo", type: "switch", hidden: () => !isNew },
   ];
   const [v, setV] = useState<Row>({});
@@ -125,7 +127,8 @@ function UserForm({ row, onClose, master, self }: { row: Row | null; onClose: ()
       const body = { nome: String(v.nome).trim(), username: String(v.username).trim().toLowerCase(), telefone: digits(String(v.telefone ?? "")), cargo: v.cargo || null, role: v.role, cliente_id: v.role === "cliente" ? v.cliente_id : null };
       if (isNew) {
         const r = await api().invoke<Row>("admin-users", { action: "create", ...body, email: v.email ? String(v.email).trim().toLowerCase() : undefined, senha_provisoria: v.senha_provisoria || undefined, ativo: !!v.ativo });
-        toast.success(r.convite_enviado && !IS_DEMO ? "Usuário cadastrado com sucesso. Convite enviado por e-mail." : "Usuário cadastrado com sucesso.");
+        if (r.senha_provisoria) toast.success(`Usuário cadastrado. Senha provisória: ${r.senha_provisoria}. Vale 48 horas; repasse para a pessoa.`, { duration: 120_000 });
+        else toast.success("Usuário cadastrado com sucesso.");
       } else {
         await api().invoke("admin-users", { action: "update", user_id: row!.id, ...body, ...(v.nova_senha ? { nova_senha: v.nova_senha } : {}), ...(self ? { role: undefined } : {}) });
         toast.success("Usuário atualizado.");

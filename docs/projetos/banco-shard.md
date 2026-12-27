@@ -1,5 +1,5 @@
 # Técnica Gestão: banco do Supabase para o Postgres da Shard
-Status: rascunho (esperando aprovação do Eric)
+Status: aprovado (27/12, senhas provisórias); construído no ramo shard-postgres, falta publicar
 Nível: Completo (migração com dados reais, login e permissões)
 
 ## Problema e objetivo
@@ -110,3 +110,12 @@ Rodada 1 (Leitor, Crítico, Simplificador), 27/12:
 - PWA antigo gravando no Supabase, service worker engolindo `/api`, CSRF, listagem paginada do Storage, `remove` com 0 linhas, `key`, limite 1000, colunas exatas de `storage.objects`/`buckets`/`users`, funções de RPC listadas → corrigidas.
 - Conexão direta do Supabase como caminho principal (Simplificador) → decisão do Eric (opção A).
 - `bcryptjs` → cortado: hash no banco com pgcrypto.
+
+## Como ficou (27/12)
+- `db/admin/papeis.sql` (uma vez, com o usuário do painel), `db/001_base.sql`, `db/002_tecnica.sql` (gerado por `scripts/gerar-schema.mjs`), `db/003_entrar.sql`. O servidor aplica os `db/*.sql` ao subir (`server/db.mjs`, modelo do efcsys-skills).
+- `server/api.mjs`: dados, RPC, arquivos, login, código de senha e usuários. `src/data/shardApi.ts` no lugar do `supabaseApi.ts`; `@supabase/supabase-js` saiu do app.
+- Senha com o `crypt` do pgcrypto (sem biblioteca de hash no Node).
+- `scripts/criar-master.mjs`: cria ou redefine o Admin Master com provisória de 6 números.
+- Recuperar senha: código pelo WhatsApp via bot da Técnica (`BOT_URL`/`BOT_INTEGRACAO_TOKEN`, rota `POST /api/enviar` do bot). Envio por e-mail ficou de fora: não há SMTP configurado; sem bot, o Admin Master gera a provisória.
+- Testes: `01_rls_teste.sql` trocado passou inteiro (125 conferências) e `tests/api.test.mjs` (29 conferências) num Postgres local.
+- Banco do Supabase: o Eric disse (27/12) que está quase vazio, app ainda em desenvolvimento. Começar limpo ou copiar: decisão pendente.

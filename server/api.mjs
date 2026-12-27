@@ -1,0 +1,522 @@
+// API do Técnica Gestão no Postgres da Shard (substitui o Supabase). Ver docs/projetos/banco-shard.md.
+// Regra central: só o servidor fala com o banco. Cada pedido de usuário roda numa transação com
+// SET LOCAL ROLE tecnica_autenticado + id da sessão, e as policies (RLS) que já existiam decidem o resto.
+import pg from "pg";
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { pool, tx } from "./db.mjs";
+
+// mesmos tipos que o PostgREST entregava: numeric e bigint como número, date como texto
+pg.types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
+pg.types.setTypeParser(20, (v) => (v === null ? null : Number(v)));
+pg.types.setTypeParser(1082, (v) => v);
+
+const env = (k, d = "") => String(process.env[k] ?? d).trim();
+const APP_URL = env("APP_URL").replace(/\/+$/, "");
+const SEGREDO = env("APP_SECRET");
+if (SEGREDO.length < 32) console.warn("[tecnica] AVISO: APP_SECRET precisa de 32+ caracteres.");
+const COOKIE = "tecnica_sessao";
+const DIAS_SESSAO = 30;
+const LIMITE_LISTA = 1000; // mesmo corte do Supabase
+const TECH_DOMAIN = "usuarios.tecnica.local";
+const RPCS = new Set(["aprovar_orcamento", "duplicar_orcamento", "gerar_parcelas", "busca_global", "dashboard_resumo", "assinar_oc", "revogar_assinaturas_oc"]);
+const IDENT = /^[a-z_][a-z0-9_]{0,62}$/;
+
+// ---------------------------------------------------------------- catálogo (lista fixa de tabelas/colunas)
+let CAT = null; // { tabelas: {t: {col: tipo}}, funcs: {f: {args:Set, linhas:boolean}} }
+async function catalogo() {
+  if (CAT) return CAT;
+  const cols = await pool.query(`select c.table_name t, c.column_name col, c.data_type tipo from information_schema.columns c
+    join information_schema.tables x on x.table_schema = c.table_schema and x.table_name = c.table_name
+    where c.table_schema = 'tecnica' and x.table_type = 'BASE TABLE' and c.table_name <> 'migracoes'`);
+  const tabelas = {};
+  for (const r of cols.rows) (tabelas[r.t] ??= {})[r.col] = r.tipo;
+  const fs = await pool.query(`select p.proname f, coalesce(p.proargnames, '{}') args, p.proretset retset, t.typtype
+    from pg_proc p join pg_type t on t.oid = p.prorettype where p.pronamespace = 'tecnica'::regnamespace and p.proname = any($1)`, [[...RPCS]]);
+  const funcs = {};
+  for (const r of fs.rows) funcs[r.f] = { args: new Set(r.args), linhas: r.retset || r.typtype === "c" || r.typtype === "p" };
+  return (CAT = { tabelas, funcs });
+}
+
+// ---------------------------------------------------------------- utilidades HTTP
+class Erro extends Error { constructor(status, message, code = "P0001") { super(message); this.status = status; this.code = code; } }
+const json = (res, status, body, extra = {}) => {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra });
+  res.end(JSON.stringify(body));
+};
+async function corpo(req, max = 1_000_000) {
+  const partes = []; let n = 0;
+  for await (const p of req) { n += p.length; if (n > max) throw new Erro(413, "Arquivo ou dados grandes demais."); partes.push(p); }
+  return Buffer.concat(partes);
+}
+async function corpoJson(req) {
+  if (!/^application\/json/i.test(req.headers["content-type"] ?? "")) throw new Erro(415, "Requisição inválida.");
+  try { return JSON.parse((await corpo(req)).toString("utf8") || "{}"); } catch { throw new Erro(400, "Requisição inválida."); }
+}
+const ipDe = (req) => String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim() || req.socket.remoteAddress || "";
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+const hmac = (s) => createHmac("sha256", SEGREDO).update(s).digest("base64url");
+const cookies = (req) => Object.fromEntries(String(req.headers.cookie ?? "").split(";").map((c) => c.trim().split("=")).filter((p) => p[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join("="))]));
+const seguro = () => APP_URL.startsWith("https://");
+const setCookie = (token, maxAge) => `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${seguro() ? "; Secure" : ""}`;
+
+/** Gravação só vinda do próprio app (outro subdomínio de efcsys.com conta como "mesmo site" para o SameSite). */
+function conferirOrigem(req) {
+  if (req.method === "GET" || req.method === "HEAD") return;
+  const o = req.headers.origin;
+  if (!APP_URL || !o) return; // sem APP_URL (teste local) ou navegador que não manda Origin em mesmo site
+  if (o !== APP_URL) throw new Erro(403, "Origem não permitida.");
+}
+
+// ---------------------------------------------------------------- sessão
+async function sessao(req) {
+  const t = cookies(req)[COOKIE];
+  if (!t || t.length > 100) return null;
+  const { rows } = await pool.query(`select u.id, u.email, u.trocar_senha from tecnica_auth.sessoes s
+    join tecnica_auth.users u on u.id = s.user_id
+    where s.token_hash = $1 and s.expira_em > now() and s.versao = u.sessao_versao and not u.banido`, [sha(t)]);
+  return rows[0] ?? null;
+}
+async function novaSessao(c, userId) {
+  const token = randomBytes(32).toString("base64url");
+  await c.query(`insert into tecnica_auth.sessoes (token_hash, user_id, versao, expira_em)
+    select $1, id, sessao_versao, now() + make_interval(days => $3) from tecnica_auth.users where id = $2`, [sha(token), userId, DIAS_SESSAO]);
+  await c.query("delete from tecnica_auth.sessoes where user_id = $1 and expira_em < now()", [userId]);
+  return setCookie(token, DIAS_SESSAO * 86400);
+}
+async function exigirSessao(req, { mesmoComTroca = false } = {}) {
+  const s = await sessao(req);
+  if (!s) throw new Erro(401, "Sua sessão expirou. Faça login novamente.", "PGRST301");
+  if (s.trocar_senha && !mesmoComTroca) throw new Erro(403, "Troque a senha provisória para continuar.");
+  return s;
+}
+
+/** Tudo que um usuário faz no banco passa por aqui: papel sem privilégio + id da sessão, numa transação. */
+export function comUsuario(userId, fn) {
+  return tx(async (c) => {
+    await c.query("select set_config('request.jwt.claim.sub', $1, true)", [userId]);
+    await c.query("set local role tecnica_autenticado");
+    return fn(c);
+  });
+}
+
+// ---------------------------------------------------------------- dados (no formato do supabaseApi)
+const q = (x) => `"${x}"`;
+function col(cat, tabela, c) {
+  if (typeof c !== "string" || !IDENT.test(c) || !cat.tabelas[tabela]?.[c]) throw new Erro(400, `Campo inválido: ${String(c).slice(0, 40)}`);
+  return q(c);
+}
+function valor(cat, tabela, c, v) {
+  const tipo = cat.tabelas[tabela][c];
+  return (tipo === "json" || tipo === "jsonb") && v !== null && v !== undefined ? JSON.stringify(v) : v;
+}
+function montarSelect(cat, tabela, embed = []) {
+  const partes = ["t.*"];
+  for (const e of embed) {
+    if (!e || !IDENT.test(e.alias ?? "") || !cat.tabelas[e.table]) throw new Erro(400, "Relação inválida.");
+    const fk = col(cat, tabela, e.fk);
+    const cs = String(e.cols ?? "").split(",").map((c) => col(cat, e.table, c.trim())).join(", ");
+    partes.push(`(select to_jsonb(e) from (select ${cs} from tecnica.${q(e.table)} r where r.id = t.${fk}) e) as ${q(e.alias)}`);
+  }
+  return partes.join(", ");
+}
+function montarWhere(cat, tabela, o, params) {
+  const w = [];
+  const p = (v) => { params.push(v); return `$${params.length}`; };
+  for (const [k, v] of Object.entries(o.eq ?? {})) w.push(`t.${col(cat, tabela, k)} = ${p(v)}`);
+  for (const [k, v] of Object.entries(o.neq ?? {})) w.push(`t.${col(cat, tabela, k)} is distinct from ${p(v)}`);
+  for (const [k, v] of Object.entries(o.in ?? {})) { if (!Array.isArray(v)) throw new Erro(400, "Filtro inválido."); w.push(`t.${col(cat, tabela, k)} = any(${p(v)})`); }
+  for (const [k, v] of Object.entries(o.gte ?? {})) w.push(`t.${col(cat, tabela, k)} >= ${p(v)}`);
+  for (const [k, v] of Object.entries(o.lte ?? {})) w.push(`t.${col(cat, tabela, k)} <= ${p(v)}`);
+  for (const [k, v] of Object.entries(o.lt ?? {})) w.push(`t.${col(cat, tabela, k)} < ${p(v)}`);
+  for (const k of o.isNull ?? []) w.push(`t.${col(cat, tabela, k)} is null`);
+  const termo = String(o.search?.term ?? "").trim().replace(/[%_\\]/g, " ");
+  if (termo && Array.isArray(o.search?.cols) && o.search.cols.length) {
+    const ph = p(`%${termo}%`);
+    w.push(`(${o.search.cols.map((c) => `t.${col(cat, tabela, c)}::text ilike ${ph}`).join(" or ")})`);
+  }
+  return w.length ? ` where ${w.join(" and ")}` : "";
+}
+const semLinha = () => new Erro(403, "Você não possui permissão para esta ação.", "42501");
+
+async function dados(userId, b) {
+  const cat = await catalogo();
+  const tabela = b.table;
+  if (typeof tabela !== "string" || !cat.tabelas[tabela]) throw new Erro(400, "Tabela inválida.");
+  const T = `tecnica.${q(tabela)}`;
+  const chave = () => col(cat, tabela, b.key ?? "id"); // só get/update/remove usam (obra_usuarios não tem id)
+  return comUsuario(userId, async (c) => {
+    switch (b.op) {
+      case "list": {
+        const o = b.opts ?? {}; const params = [];
+        let sql = `select ${montarSelect(cat, tabela, b.embed)} from ${T} t${montarWhere(cat, tabela, o, params)}`;
+        const ord = (o.order ?? []).map((x) => `t.${col(cat, tabela, x.col)} ${x.asc === false ? "desc" : "asc"} nulls last`);
+        if (ord.length) sql += ` order by ${ord.join(", ")}`;
+        sql += ` limit ${Math.min(Math.max(Number(o.limit) || LIMITE_LISTA, 1), LIMITE_LISTA)}`;
+        return (await c.query(sql, params)).rows;
+      }
+      case "get":
+        return (await c.query(`select ${montarSelect(cat, tabela, b.embed)} from ${T} t where t.${chave()} = $1 limit 1`, [b.id])).rows[0] ?? null;
+      case "insert": {
+        const ks = Object.keys(b.row ?? {});
+        if (!ks.length) throw new Erro(400, "Nada para gravar.");
+        const cs = ks.map((k) => col(cat, tabela, k));
+        const r = await c.query(`insert into ${T} (${cs.join(", ")}) values (${ks.map((_, i) => `$${i + 1}`).join(", ")}) returning *`, ks.map((k) => valor(cat, tabela, k, b.row[k])));
+        return r.rows[0];
+      }
+      case "update": {
+        const ks = Object.keys(b.patch ?? {});
+        if (!ks.length) throw new Erro(400, "Nada para gravar.");
+        const sets = ks.map((k, i) => `${col(cat, tabela, k)} = $${i + 1}`);
+        const r = await c.query(`update ${T} t set ${sets.join(", ")} where t.${chave()} = $${ks.length + 1} returning *`, [...ks.map((k) => valor(cat, tabela, k, b.patch[k])), b.id]);
+        if (!r.rowCount) throw Object.assign(semLinha(), { code: "PGRST116" });
+        return r.rows[0];
+      }
+      case "remove": {
+        const r = await c.query(`delete from ${T} t where t.${chave()} = $1`, [b.id]);
+        if (!r.rowCount) throw semLinha(); // policy negou: não pode parecer sucesso
+        return null;
+      }
+      case "removeWhere": {
+        const params = [];
+        const where = montarWhere(cat, tabela, { eq: b.eq ?? {} }, params);
+        if (!where) throw new Erro(400, "Filtro obrigatório.");
+        await c.query(`delete from ${T} t${where}`, params);
+        return null;
+      }
+      default: throw new Erro(400, "Operação inválida.");
+    }
+  });
+}
+
+async function rpc(userId, fn, args = {}) {
+  const cat = await catalogo();
+  const f = cat.funcs[fn];
+  if (!RPCS.has(fn) || !f) throw new Erro(404, "Função indisponível.");
+  const ks = Object.keys(args);
+  for (const k of ks) if (!IDENT.test(k) || !f.args.has(k)) throw new Erro(400, "Parâmetro inválido.");
+  const chamada = `tecnica.${q(fn)}(${ks.map((k, i) => `${q(k)} => $${i + 1}`).join(", ")})`;
+  const vals = ks.map((k) => (args[k] !== null && typeof args[k] === "object" && !Array.isArray(args[k]) ? JSON.stringify(args[k]) : args[k]));
+  return comUsuario(userId, async (c) => {
+    if (f.linhas) return (await c.query(`select * from ${chamada}`, vals)).rows;
+    return (await c.query(`select ${chamada} as v`, vals)).rows[0]?.v ?? null;
+  });
+}
+
+// ---------------------------------------------------------------- arquivos (bytea, policies do antigo Storage)
+const caminhoOk = (p) => typeof p === "string" && p.length > 0 && p.length <= 500 && !p.startsWith("/") && !p.split("/").some((s) => s === "" || s === "." || s === "..");
+const assinatura = (bucket, path, exp) => hmac(`arq:${bucket}:${path}:${exp}`);
+async function bucketInfo(id) {
+  const { rows } = await pool.query("select id, public, file_size_limit, allowed_mime_types from tecnica_storage.buckets where id = $1", [id]);
+  if (!rows[0]) throw new Erro(404, "Pasta de arquivos inválida.");
+  return rows[0];
+}
+async function enviarArquivo(req, userId, bucket, path) {
+  if (!caminhoOk(path)) throw new Erro(400, "Caminho de arquivo inválido.");
+  const b = await bucketInfo(bucket);
+  const mime = String(req.headers["content-type"] ?? "application/octet-stream").split(";")[0].trim().toLowerCase();
+  if (b.allowed_mime_types?.length && !b.allowed_mime_types.some((m) => m === mime || (m.endsWith("/*") && mime.startsWith(m.slice(0, -1)))))
+    throw new Erro(415, "Tipo de arquivo não permitido.");
+  const dados = await corpo(req, Number(b.file_size_limit) || 20_000_000);
+  await comUsuario(userId, (c) => c.query(`insert into tecnica_storage.objects (bucket_id, name, owner_id, mime_type, tamanho, dados)
+    values ($1, $2, $3, $4, $5, $6)`, [bucket, path, userId, mime, dados.length, dados]));
+}
+async function lerArquivo(res, bucket, path, cache) {
+  const { rows } = await pool.query("select mime_type, dados from tecnica_storage.objects where bucket_id = $1 and name = $2", [bucket, path]);
+  if (!rows[0]) throw new Erro(404, "Arquivo não encontrado.");
+  res.writeHead(200, { "Content-Type": rows[0].mime_type || "application/octet-stream", "Cache-Control": cache, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox" });
+  res.end(rows[0].dados);
+}
+async function assinarArquivo(userId, bucket, path) {
+  if (!caminhoOk(path)) throw new Erro(400, "Caminho de arquivo inválido.");
+  const existe = await comUsuario(userId, async (c) => (await c.query("select 1 from tecnica_storage.objects where bucket_id = $1 and name = $2", [bucket, path])).rowCount > 0);
+  if (!existe) throw new Erro(404, "Arquivo não encontrado.", "42501");
+  const exp = Math.floor(Date.now() / 1000) + 30 * 60; // link vale 30 min, como a URL assinada do Supabase
+  return `/api/arquivos/${bucket}/${path.split("/").map(encodeURIComponent).join("/")}?exp=${exp}&t=${assinatura(bucket, path, exp)}`;
+}
+function assinaturaValida(bucket, path, exp, t) {
+  if (!/^\d+$/.test(exp ?? "") || Number(exp) < Date.now() / 1000 || typeof t !== "string") return false;
+  const a = Buffer.from(assinatura(bucket, path, exp)), b = Buffer.from(t);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+// ---------------------------------------------------------------- login
+async function entrar(req, res) {
+  const b = await corpoJson(req);
+  const r = await pool.query("select * from tecnica_auth.entrar($1, $2, $3)", [String(b.login ?? ""), String(b.senha ?? ""), ipDe(req)]);
+  const u = r.rows[0];
+  if (!u) throw new Erro(400, "Invalid login credentials", "invalid_credentials");
+  const cookie = await tx((c) => novaSessao(c, u.user_id));
+  json(res, 200, { user: { id: u.user_id, email: u.email }, trocar_senha: u.trocar_senha }, { "Set-Cookie": cookie });
+}
+async function trocarSenha(req, res) {
+  const s = await exigirSessao(req, { mesmoComTroca: true });
+  const { senha } = await corpoJson(req);
+  if (typeof senha !== "string" || senha.length < 8 || senha.length > 200) throw new Erro(400, "A senha precisa ter ao menos 8 caracteres.");
+  const cookie = await tx(async (c) => {
+    await c.query(`update tecnica_auth.users set encrypted_password = tecnica_auth.hash_senha($2), trocar_senha = false, provisoria_ate = null,
+      provisoria_erros = 0, sessao_versao = sessao_versao + 1, updated_at = now() where id = $1`, [s.id, senha]);
+    await c.query("delete from tecnica_auth.sessoes where user_id = $1", [s.id]); // derruba as outras sessões
+    return novaSessao(c, s.id);
+  });
+  json(res, 200, { ok: true }, { "Set-Cookie": cookie });
+}
+
+// recuperar senha por código de 6 números (skill recuperar-senha). Envio pelo bot da Técnica quando BOT_URL existir.
+const hashCodigo = (id, codigo) => hmac(`codigo:${id}:${codigo}`);
+async function usuarioPorLogin(login) {
+  const l = String(login ?? "").trim().toLowerCase();
+  if (!l || l.length > 254) return null;
+  const { rows } = await pool.query(`select u.id, p.telefone, p.ativo, u.banido from tecnica_auth.users u join tecnica.profiles p on p.id = u.id
+    where case when position('@' in $1) > 0 then lower(u.email) = $1 else p.username = $1 end limit 1`, [l]);
+  return rows[0] ?? null;
+}
+async function enviarCodigo(u, codigo) {
+  const url = env("BOT_URL").replace(/\/+$/, ""), token = env("BOT_INTEGRACAO_TOKEN");
+  if (!url || !token || !u.telefone) { console.warn("[tecnica] código de senha não enviado: sem bot configurado ou sem WhatsApp na conta."); return; }
+  try {
+    const r = await fetch(`${url}/api/enviar`, {
+      method: "POST", signal: AbortSignal.timeout(10_000),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ telefone: u.telefone, chave: `codigo-senha:${u.id}:${Date.now()}`,
+        texto: `Técnica Engenharia\nSeu código é *${codigo}*\nVale 10 minutos. Não passe para ninguém.\nSe não foi você que pediu, ignore esta mensagem.` }),
+    });
+    if (!r.ok) console.warn(`[tecnica] bot recusou o código de senha (HTTP ${r.status}).`);
+  } catch (e) { console.warn("[tecnica] bot fora do ar para o código de senha:", e.message); }
+}
+async function pedirCodigo(req, res) {
+  const b = await corpoJson(req);
+  const ip = ipDe(req);
+  const lim = await pool.query(`select (select count(*) from tecnica_auth.tentativas_ip where ip = $1 and criado_em > now() - interval '1 hour') n`, [`codigo:${ip}`]);
+  if (lim.rows[0].n >= 10) throw new Erro(429, "Muitas tentativas. Aguarde alguns minutos e tente novamente.");
+  await pool.query("insert into tecnica_auth.tentativas_ip (ip) values ($1)", [`codigo:${ip}`]);
+  const u = await usuarioPorLogin(b.login);
+  if (u && u.ativo && !u.banido) {
+    const n = await pool.query("select count(*)::int n from tecnica_auth.codigos_senha where user_id = $1 and created_at > now() - interval '1 hour'", [u.id]);
+    if (n.rows[0].n < 3) {
+      const codigo = String(randomInt(0, 1_000_000)).padStart(6, "0");
+      await tx(async (c) => {
+        await c.query("update tecnica_auth.codigos_senha set usado = true where user_id = $1 and not usado", [u.id]); // só o último vale
+        const r = await c.query("insert into tecnica_auth.codigos_senha (user_id, codigo_hash, expira_em) values ($1, '', now() + interval '10 minutes') returning id", [u.id]);
+        await c.query("update tecnica_auth.codigos_senha set codigo_hash = $2 where id = $1", [r.rows[0].id, hashCodigo(r.rows[0].id, codigo)]);
+      });
+      await enviarCodigo(u, codigo); // fora da transação
+    }
+  }
+  json(res, 200, { ok: true }); // resposta igual, exista ou não a conta
+}
+async function conferirCodigo(c, login, codigo) {
+  const u = await usuarioPorLogin(login);
+  const r = u && await c.query("select id, codigo_hash, tentativas from tecnica_auth.codigos_senha where user_id = $1 and not usado and expira_em > now() order by id desc limit 1 for update", [u.id]);
+  const k = r?.rows[0];
+  if (!k || k.tentativas >= 5) throw new Erro(400, "Código vencido ou inválido. Peça um novo.");
+  const a = Buffer.from(hashCodigo(k.id, String(codigo ?? ""))), b = Buffer.from(k.codigo_hash);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    await c.query("update tecnica_auth.codigos_senha set tentativas = tentativas + 1 where id = $1", [k.id]);
+    return null;
+  }
+  return { user: u, codigoId: k.id };
+}
+async function verificarCodigo(req, res) {
+  const b = await corpoJson(req);
+  const ok = await tx((c) => conferirCodigo(c, b.login, b.codigo));
+  if (!ok) throw new Erro(400, "Código incorreto.");
+  json(res, 200, { ok: true });
+}
+async function confirmarCodigo(req, res) {
+  const b = await corpoJson(req);
+  if (typeof b.senha !== "string" || b.senha.length < 8 || b.senha.length > 200) throw new Erro(400, "A senha precisa ter ao menos 8 caracteres.");
+  const r = await tx(async (c) => {
+    const ok = await conferirCodigo(c, b.login, b.codigo);
+    if (!ok) return null;
+    await c.query("update tecnica_auth.codigos_senha set usado = true where id = $1", [ok.codigoId]);
+    await c.query(`update tecnica_auth.users set encrypted_password = tecnica_auth.hash_senha($2), trocar_senha = false, provisoria_ate = null,
+      provisoria_erros = 0, sessao_versao = sessao_versao + 1, updated_at = now() where id = $1`, [ok.user.id, b.senha]);
+    await c.query("delete from tecnica_auth.sessoes where user_id = $1", [ok.user.id]);
+    const u = (await c.query("select id, email from tecnica_auth.users where id = $1", [ok.user.id])).rows[0];
+    return { u, cookie: await novaSessao(c, ok.user.id) };
+  });
+  if (!r) throw new Erro(400, "Código incorreto.");
+  json(res, 200, { user: r.u }, { "Set-Cookie": r.cookie });
+}
+
+// ---------------------------------------------------------------- usuários (antiga Edge Function admin-users)
+const ROLES = ["admin_master", "administrador", "colaborador", "cliente"];
+const ADMIN = ["admin_master", "administrador"];
+const USER_RE = /^[a-z0-9._-]{3,30}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const str = (v, max = 160) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const digitos = (v) => (typeof v === "string" ? v.replace(/\D/g, "") : "");
+const provisoria = () => String(randomInt(0, 1_000_000)).padStart(6, "0");
+const papel = (v) => { if (!ROLES.includes(v)) throw new Erro(400, "Perfil de acesso inválido."); return v; };
+
+async function usuarios(caller, b) {
+  return tx(async (c) => {
+    // dono das tabelas (como o service role do Supabase), mas com o id de quem chama: os gatilhos de proteção valem inteiros
+    await c.query("select set_config('request.jwt.claim.sub', $1, true)", [caller.id]);
+    const eu = (await c.query("select r.role, p.ativo from tecnica.user_roles r join tecnica.profiles p on p.id = r.user_id where r.user_id = $1", [caller.id])).rows[0];
+    if (!eu?.ativo || !ADMIN.includes(eu.role)) throw new Erro(403, "Você não possui permissão para gerenciar usuários.");
+    const master = eu.role === "admin_master";
+    const podeGerir = (r) => master || (!!r && !ADMIN.includes(r));
+    const papelDe = async (id) => (await c.query("select role from tecnica.user_roles where user_id = $1", [id])).rows[0]?.role ?? null;
+
+    if (b.action === "create") {
+      const nome = str(b.nome), username = str(b.username, 30).toLowerCase(), email = str(b.email, 254).toLowerCase();
+      const telefone = digitos(b.telefone), cargo = str(b.cargo, 80) || null, role = papel(b.role ?? "colaborador");
+      const clienteId = role === "cliente" ? str(b.cliente_id, 36) || null : null;
+      let senha = typeof b.senha_provisoria === "string" ? b.senha_provisoria : "";
+      if (nome.length < 3) throw new Erro(400, "Informe o nome completo.");
+      if (!USER_RE.test(username)) throw new Erro(400, "Usuário inválido: use 3 a 30 letras minúsculas, números, ponto, hífen ou _.");
+      if (email && (!EMAIL_RE.test(email) || email.endsWith("@" + TECH_DOMAIN))) throw new Erro(400, "Informe um e-mail válido ou deixe em branco.");
+      if (telefone && (telefone.length < 10 || telefone.length > 11)) throw new Erro(400, "Telefone inválido. Use (99) 99999-9999.");
+      if (!podeGerir(role)) throw new Erro(403, "Somente o Administrador Master pode criar perfis administrativos.");
+      if (role === "cliente" && !clienteId) throw new Erro(400, "Selecione o cliente vinculado a este acesso.");
+      if (senha && senha.length < 6) throw new Erro(400, "A senha provisória deve ter ao menos 6 caracteres.");
+      if ((await c.query("select 1 from tecnica.profiles where username = $1", [username])).rowCount) throw new Erro(409, "Este nome de usuário já está em uso.");
+      if (email && (await c.query("select 1 from tecnica_auth.users where lower(email) = $1", [email])).rowCount) throw new Erro(409, "Já existe um usuário com este e-mail.");
+      const gerada = !senha;
+      if (gerada) senha = provisoria();
+      const meta = { nome, telefone, cargo, username };
+      const id = (await c.query(`insert into tecnica_auth.users (email, encrypted_password, raw_user_meta_data, raw_app_meta_data, trocar_senha, provisoria_ate, banido)
+        values ($1, tecnica_auth.hash_senha($2), $3, $4, true, now() + interval '48 hours', $5) returning id`,
+        [email || `${username}@${TECH_DOMAIN}`, senha, JSON.stringify(meta), JSON.stringify({ role, cliente_id: clienteId, username }), b.ativo === false])).rows[0].id;
+      await c.query(`insert into tecnica.user_roles (user_id, role, updated_by) values ($1, $2, $3)
+        on conflict (user_id) do update set role = excluded.role, updated_by = excluded.updated_by`, [id, role, caller.id]);
+      await c.query("update tecnica.profiles set nome = $2, username = $3, telefone = $4, cargo = $5, cliente_id = $6, ativo = $7 where id = $1",
+        [id, nome, username, telefone || null, cargo, clienteId, b.ativo !== false]);
+      return { ok: true, user_id: id, ...(gerada ? { senha_provisoria: senha } : {}) };
+    }
+
+    const userId = str(b.user_id, 36);
+    if (!userId) throw new Erro(400, "Usuário não informado.");
+    const alvo = await papelDe(userId);
+    if (!alvo) throw new Erro(404, "Usuário não encontrado.");
+    if (!podeGerir(alvo)) throw new Erro(403, "Você não pode alterar este usuário.");
+
+    if (b.action === "update") {
+      const patch = {};
+      if (b.nome !== undefined) { const n = str(b.nome); if (n.length < 3) throw new Erro(400, "Informe o nome completo."); patch.nome = n; }
+      if (b.telefone !== undefined) { const t = digitos(b.telefone); if (t && (t.length < 10 || t.length > 11)) throw new Erro(400, "Telefone inválido. Use (99) 99999-9999."); patch.telefone = t || null; }
+      if (b.cargo !== undefined) patch.cargo = str(b.cargo, 80) || null;
+      if (b.username !== undefined) {
+        const u = str(b.username, 30).toLowerCase();
+        if (!USER_RE.test(u)) throw new Erro(400, "Usuário inválido: use 3 a 30 letras minúsculas, números, ponto, hífen ou _.");
+        if ((await c.query("select 1 from tecnica.profiles where username = $1 and id <> $2", [u, userId])).rowCount) throw new Erro(409, "Este nome de usuário já está em uso.");
+        patch.username = u;
+      }
+      if (b.role !== undefined) {
+        const novo = papel(b.role);
+        if (userId === caller.id && novo !== alvo) throw new Erro(403, "Você não pode alterar o seu próprio perfil de acesso.");
+        if (!podeGerir(novo)) throw new Erro(403, "Somente o Administrador Master pode conceder perfis administrativos.");
+        if (novo !== alvo) await c.query("update tecnica.user_roles set role = $2, updated_by = $3 where user_id = $1", [userId, novo, caller.id]);
+        patch.cliente_id = novo === "cliente" ? str(b.cliente_id, 36) || null : null;
+        if (novo === "cliente" && !patch.cliente_id) throw new Erro(400, "Selecione o cliente vinculado a este acesso.");
+      } else if (b.cliente_id !== undefined && alvo === "cliente") patch.cliente_id = str(b.cliente_id, 36) || null;
+      if (b.nova_senha) {
+        const ns = String(b.nova_senha);
+        if (ns.length < 6 || ns.length > 200) throw new Erro(400, "A nova senha deve ter ao menos 6 caracteres.");
+        await c.query(`update tecnica_auth.users set encrypted_password = tecnica_auth.hash_senha($2), trocar_senha = true, provisoria_ate = now() + interval '48 hours',
+          provisoria_erros = 0, sessao_versao = sessao_versao + 1 where id = $1`, [userId, ns]);
+      }
+      const ks = Object.keys(patch);
+      if (ks.length) await c.query(`update tecnica.profiles set ${ks.map((k, i) => `${q(k)} = $${i + 2}`).join(", ")} where id = $1`, [userId, ...ks.map((k) => patch[k])]);
+      return { ok: true };
+    }
+    if (b.action === "set_active") {
+      const ativo = b.ativo === true;
+      if (userId === caller.id) throw new Erro(403, "Você não pode desativar a sua própria conta.");
+      await c.query("update tecnica.profiles set ativo = $2 where id = $1", [userId, ativo]);
+      await c.query("update tecnica_auth.users set banido = $2, sessao_versao = sessao_versao + case when $2 then 1 else 0 end where id = $1", [userId, !ativo]);
+      if (!ativo) await c.query("delete from tecnica_auth.sessoes where user_id = $1", [userId]);
+      return { ok: true };
+    }
+    if (b.action === "reset_password") {
+      const senha = provisoria();
+      await c.query(`update tecnica_auth.users set encrypted_password = tecnica_auth.hash_senha($2), trocar_senha = true, provisoria_ate = now() + interval '48 hours',
+        provisoria_erros = 0, sessao_versao = sessao_versao + 1 where id = $1`, [userId, senha]);
+      await c.query("delete from tecnica_auth.sessoes where user_id = $1", [userId]);
+      return { ok: true, senha_provisoria: senha };
+    }
+    throw new Erro(400, "Ação inválida.");
+  });
+}
+
+// ---------------------------------------------------------------- roteador
+/** Devolve true se tratou o pedido. */
+export async function api(req, res, path) {
+  if (!path.startsWith("/api/")) return false;
+  try {
+    conferirOrigem(req);
+    const m = req.method;
+    if (path === "/api/auth/entrar" && m === "POST") return await entrar(req, res), true;
+    if (path === "/api/auth/sair" && m === "POST") {
+      const t = cookies(req)[COOKIE];
+      if (t) await pool.query("delete from tecnica_auth.sessoes where token_hash = $1", [sha(t)]);
+      return json(res, 200, { ok: true }, { "Set-Cookie": setCookie("", 0) }), true;
+    }
+    if (path === "/api/auth/sessao" && m === "GET") {
+      const s = await sessao(req);
+      return json(res, 200, s ? { user: { id: s.id, email: s.email }, trocar_senha: s.trocar_senha } : { user: null }), true;
+    }
+    if (path === "/api/auth/acesso" && m === "GET") {
+      const s = await exigirSessao(req, { mesmoComTroca: true });
+      const r = await comUsuario(s.id, async (c) => ({
+        profile: (await c.query("select * from tecnica.profiles where id = $1", [s.id])).rows[0] ?? null,
+        role: (await c.query("select role from tecnica.user_roles where user_id = $1", [s.id])).rows[0]?.role ?? null,
+      }));
+      return json(res, 200, r), true;
+    }
+    if (path === "/api/auth/senha" && m === "POST") return await trocarSenha(req, res), true;
+    if (path === "/api/auth/codigo/pedir" && m === "POST") return await pedirCodigo(req, res), true;
+    if (path === "/api/auth/codigo/verificar" && m === "POST") return await verificarCodigo(req, res), true;
+    if (path === "/api/auth/codigo/confirmar" && m === "POST") return await confirmarCodigo(req, res), true;
+
+    if (path === "/api/dados" && m === "POST") {
+      const s = await exigirSessao(req);
+      return json(res, 200, { data: await dados(s.id, await corpoJson(req)) }), true;
+    }
+    const rpcM = path.match(/^\/api\/rpc\/([a-z_]+)$/);
+    if (rpcM && m === "POST") {
+      const s = await exigirSessao(req);
+      return json(res, 200, { data: await rpc(s.id, rpcM[1], (await corpoJson(req)).args) }), true;
+    }
+    if (path === "/api/usuarios" && m === "POST") {
+      const s = await exigirSessao(req);
+      return json(res, 200, await usuarios(s, await corpoJson(req))), true;
+    }
+    if (path === "/api/arquivos/assinar" && m === "POST") {
+      const s = await exigirSessao(req);
+      const b = await corpoJson(req);
+      return json(res, 200, { url: await assinarArquivo(s.id, String(b.bucket ?? ""), b.path) }), true;
+    }
+    const arq = path.match(/^\/api\/arquivos\/([a-z]+)\/(.+)$/);
+    if (arq) {
+      const [, bucket, nome] = arq;
+      if (m === "GET" || m === "HEAD") {
+        const b = await bucketInfo(bucket);
+        if (b.public) return await lerArquivo(res, bucket, nome, "public, max-age=3600"), true;
+        const u = new URL(req.url ?? "/", "http://x");
+        if (assinaturaValida(bucket, nome, u.searchParams.get("exp"), u.searchParams.get("t"))) return await lerArquivo(res, bucket, nome, "private, max-age=1800"), true;
+        throw new Erro(403, "Link vencido ou sem permissão.", "42501");
+      }
+      const s = await exigirSessao(req);
+      if (m === "POST") return await enviarArquivo(req, s.id, bucket, nome), json(res, 200, { path: nome }), true;
+      if (m === "DELETE") {
+        await comUsuario(s.id, (c) => c.query("delete from tecnica_storage.objects where bucket_id = $1 and name = $2", [bucket, nome]));
+        return json(res, 200, { ok: true }), true;
+      }
+    }
+    throw new Erro(404, "Rota não encontrada.");
+  } catch (e) {
+    if (e instanceof Erro) return json(res, e.status, { code: e.code, message: e.message }), true;
+    if (e?.code && typeof e.code === "string" && /^[0-9A-Z]{5}$/.test(e.code)) {
+      // erro do Postgres: mesmo formato que o PostgREST entregava ao app
+      return json(res, e.code === "42501" ? 403 : 400, { code: e.code, message: e.message, details: e.detail ?? null, hint: e.hint ?? null }), true;
+    }
+    console.error("[tecnica] erro na API:", e);
+    return json(res, 500, { code: "500", message: "Erro inesperado. Tente novamente." }), true;
+  }
+}
+
+export async function bancoOk() {
+  try { await pool.query("select 1"); return true; } catch { return false; }
+}

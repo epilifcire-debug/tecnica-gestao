@@ -65,6 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 15_000));
     Promise.race([api().getSession(), timeout]).then((s) => {
       if (!alive) return;
+      if (s.recovery) setRecovery(true); // senha provisória: troca obrigatória antes de usar o app
       if (s.user) loadAccess(s.user.id); else setStatus("anon");
     }).catch(() => {
       if (alive) setStatus((st) => (st === "loading" ? "error" : st));

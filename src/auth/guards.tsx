@@ -7,11 +7,12 @@ import { ErrorScreen } from "@/components/ErrorScreen";
 
 /** Rotas autenticadas: espera a sessão ser validada (sem flash de login/admin). */
 export function RequireAuth() {
-  const { status } = useAuth();
+  const { status, recovery } = useAuth();
   const loc = useLocation();
   if (status === "loading") return <FullScreenLoader label="Validando sua sessão…" />;
   if (status === "error") return <ErrorScreen kind={navigator.onLine ? "erro" : "offline"} />;
   if (status !== "ready") return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search, status }} />;
+  if (recovery) return <Navigate to="/nova-senha" replace />; // senha provisória: troca antes de entrar
   return <Outlet />;
 }
 

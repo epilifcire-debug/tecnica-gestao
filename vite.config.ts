@@ -43,7 +43,7 @@ export default defineConfig(({ mode }) => ({
         globPatterns: ["**/*.{js,css,html,woff2,png,svg}"],
         globIgnores: ["config.js"], // config de runtime nunca vai para o cache
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/auth\//, /^\/rest\//, /^\/storage\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/health/, /^\/version\.json/, /^\/config\.js/],
         cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         runtimeCaching: [],
@@ -56,7 +56,6 @@ export default defineConfig(({ mode }) => ({
       output: {
         manualChunks: {
           react: ["react", "react-dom", "react-router-dom"],
-          supabase: ["@supabase/supabase-js"],
           charts: ["recharts"],
           pdf: ["jspdf", "jspdf-autotable"],
         },
