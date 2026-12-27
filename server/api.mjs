@@ -464,7 +464,9 @@ async function botWhatsapp() {
     const r = (await pool.query(`select estado, numero, qr_svg, atualizado_em from ${BOT_SCHEMA}.wa_estado where id = 1`)).rows[0];
     if (!r) return { instalado: false };
     const numero = r.numero ? `${r.numero.slice(0, 4)}…${r.numero.slice(-4)}` : null;
-    return { instalado: true, estado: r.estado, numero, qr_svg: r.estado === "aguardando_qr" ? r.qr_svg : null, atualizado_em: r.atualizado_em };
+    // Grupo onde o bot responde (bot v0.3.0+). Separado para a tela não sumir com um bot mais antigo.
+    const grupo = (await pool.query(`select grupo_nome from ${BOT_SCHEMA}.wa_estado where id = 1`).catch(() => ({ rows: [] }))).rows[0]?.grupo_nome ?? null;
+    return { instalado: true, estado: r.estado, numero, grupo, qr_svg: r.estado === "aguardando_qr" ? r.qr_svg : null, atualizado_em: r.atualizado_em };
   } catch (e) { if (semBot(e)) return { instalado: false }; throw e; }
 }
 
@@ -505,6 +507,12 @@ export async function api(req, res, path) {
     if (path === "/api/bot/whatsapp/qr" && m === "POST") {
       await exigirAdmin(req);
       try { await pool.query(`update ${BOT_SCHEMA}.wa_estado set pedir_qr = true where id = 1`); }
+      catch (e) { if (semBot(e)) throw new Erro(409, "O bot ainda não está ligado a este sistema."); throw e; }
+      return json(res, 200, { ok: true }), true;
+    }
+    if (path === "/api/bot/whatsapp/grupo" && m === "DELETE") {
+      await exigirAdmin(req);
+      try { await pool.query(`update ${BOT_SCHEMA}.wa_estado set grupo_jid = null, grupo_nome = null where id = 1`); }
       catch (e) { if (semBot(e)) throw new Erro(409, "O bot ainda não está ligado a este sistema."); throw e; }
       return json(res, 200, { ok: true }), true;
     }

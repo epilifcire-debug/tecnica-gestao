@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { MessageCircle, QrCode, RefreshCw } from "lucide-react";
+import { MessageCircle, QrCode, RefreshCw, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Layout";
@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/Feedback";
  * WhatsApp do bot do dono (repo tecnica-bot). O bot não tem página web: ele grava o status e o QR no banco
  * e esta tela só lê, de 3 em 3 segundos enquanto está aberta. Só administradores veem (o servidor confere).
  */
-type Estado = { instalado: boolean; estado?: string; numero?: string | null; qr_svg?: string | null };
+type Estado = { instalado: boolean; estado?: string; numero?: string | null; qr_svg?: string | null; grupo?: string | null };
 const ROTULO: Record<string, [string, "ok" | "warn" | "bad" | "muted"]> = {
   conectado: ["Conectado", "ok"], aguardando_qr: ["Aguardando leitura do QR", "warn"], conectando: ["Conectando", "warn"],
   reconectando: ["Reconectando", "warn"], iniciando: ["Iniciando", "warn"], desconectado: ["Desconectado", "bad"],
@@ -44,6 +44,15 @@ export function BotWhatsapp() {
     finally { setPedindo(false); }
   };
 
+  const desativarGrupo = async () => {
+    try {
+      const r = await fetch("/api/bot/whatsapp/grupo", { method: "DELETE", credentials: "same-origin" });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || "Não deu certo agora.");
+      setD((x) => (x ? { ...x, grupo: null } : x));
+      toast.success("O bot parou de responder no grupo.");
+    } catch (e) { toast.error((e as Error).message); }
+  };
+
   const [rotulo, tom] = ROTULO[d?.estado ?? ""] ?? ["Carregando", "muted"];
   return (
     <Card title="WhatsApp do bot" icon={<MessageCircle className="h-4 w-4" />} action={d?.instalado ? <Badge tone={tom}>{rotulo}</Badge> : undefined}>
@@ -52,7 +61,16 @@ export function BotWhatsapp() {
       ) : !d.instalado ? (
         <p className="text-sm text-muted">O bot do WhatsApp ainda não está ligado a este sistema.</p>
       ) : d.estado === "conectado" ? (
-        <p className="text-sm text-muted">Tudo certo. O bot está conectado{d.numero ? <> no número <span className="tabular-nums text-ink">{d.numero}</span></> : null} e responde só os números do dono.</p>
+        <div className="space-y-3">
+          <p className="text-sm text-muted">Tudo certo. O bot está conectado{d.numero ? <> no número <span className="tabular-nums text-ink">{d.numero}</span></> : null} e responde só os números do dono.</p>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-2 p-3">
+            <p className="flex items-center gap-2 text-sm text-muted">
+              <Users className="h-4 w-4 shrink-0" />
+              {d.grupo ? <>Respondendo no grupo <b className="text-ink">{d.grupo}</b></> : <>Nenhum grupo ativo. Mande <b className="text-ink">ativar bot</b> dentro do grupo.</>}
+            </p>
+            {d.grupo ? <Button variant="secondary" size="sm" onClick={desativarGrupo}>Desativar grupo</Button> : null}
+          </div>
+        </div>
       ) : d.qr_svg ? (
         <div className="grid items-center gap-5 sm:grid-cols-[240px_1fr]">
           <img src={`data:image/svg+xml;utf8,${encodeURIComponent(d.qr_svg)}`} alt="QR code para conectar o WhatsApp do bot"
