@@ -31,12 +31,17 @@ export function SolicitacoesMaterial({ obraId, gestor }: { obraId: string; gesto
         {lista.map((s) => (
           <li key={s.id} className="py-3 first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm"><b className="text-ink">{s.solicitante}</b> <span className="text-muted">· {date(s.created_at)}{s.origem === "whatsapp" ? " · pelo WhatsApp" : ""}</span></p>
+              <p className="text-sm">{s.numero ? <b className="mr-1.5 tabular-nums text-pearl">S.C {String(s.numero).padStart(3, "0")}</b> : null}<b className="text-ink">{s.solicitante}</b> <span className="text-muted">· {date(s.created_at)}{s.origem === "whatsapp" ? " · pelo WhatsApp" : ""}</span></p>
               {gestor ? (
                 <Select value={s.status} onChange={(e) => mudar.mutate({ id: s.id, status: e.target.value })}
                   options={Object.entries(STATUS).map(([value, v]) => ({ value, label: v.label }))} aria-label="Status da solicitação" />
               ) : <StatusBadge map={STATUS} value={s.status} />}
             </div>
+            {(s.prazo_retorno || s.local_entrega || s.data_necessaria) && (
+              <p className="mt-1 text-[12px] text-muted">
+                {s.prazo_retorno ? `Retorno até ${date(s.prazo_retorno)}` : ""}{s.local_entrega ? ` · Entrega: ${s.local_entrega}` : ""}{s.data_necessaria ? ` · Necessário até ${date(s.data_necessaria)}` : ""}
+              </p>
+            )}
             <ul className="mt-1.5 space-y-0.5 text-sm text-muted">
               {(itens.data ?? []).filter((i) => i.solicitacao_id === s.id).map((i) => (
                 <li key={i.id}><span className="tabular-nums text-ink">{qtd(i.quantidade)} {i.unidade}</span> · {i.descricao}</li>
