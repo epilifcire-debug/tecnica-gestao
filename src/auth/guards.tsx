@@ -1,3 +1,4 @@
+import { useSegurarEntrada } from "./segurarEntrada";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import { can, homeFor, type Modulo } from "./permissions";
@@ -32,7 +33,8 @@ export function RequireModule({ modulo, children }: { modulo: Modulo; children: 
 /** Login/recuperação: usuário já autenticado vai para a home do seu perfil. */
 export function PublicOnly() {
   const { status, role } = useAuth();
-  if (status === "loading") return <FullScreenLoader label="Carregando…" />;
-  if (status === "ready") return <Navigate to={homeFor(role)} replace />;
+  const segurando = useSegurarEntrada();
+  if (status === "loading" && !segurando) return <FullScreenLoader label="Carregando…" />;
+  if (status === "ready" && !segurando) return <Navigate to={homeFor(role)} replace />;
   return <Outlet />;
 }

@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle, LogIn } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/ui/Button";
@@ -7,7 +7,17 @@ import { Field, Input, PasswordInput } from "@/components/ui/Form";
 import { friendlyError } from "@/lib/errors";
 import { validEmail } from "@/lib/format";
 import { IS_DEMO } from "@/lib/env";
-import { AuthLayout } from "./AuthLayout";
+import { AuthCard } from "./AuthCard";
+import { RecuperarSenha } from "./RecuperarSenha";
+import { setSegurarEntrada } from "@/auth/segurarEntrada";
+import { transicaoTroca } from "@/lib/transicoes-login";
+import { entradaPlanta } from "@/lib/entrada-planta";
+
+const TIPO = "cortina"; // transição da Técnica (tabela "Quem usa qual" do efcsys-skills)
+const PAINEL: Record<"entrar" | "recuperar", [string, string, string]> = {
+  entrar: ["PLANEJAMENTO · EXECUÇÃO · RESULTADOS", "Obras bem geridas, resultados reais.", "Entre com seu usuário ou e-mail para acompanhar obras, RDOs e compras."],
+  recuperar: ["ACESSO", "Criar ou recuperar senha", "Enviamos um código de 6 números para o WhatsApp da sua conta."],
+};
 const DemoLogins = IS_DEMO ? lazy(() => import("./DemoLogins")) : null;
 
 function statusMsg(st?: string): string | null {
@@ -17,7 +27,7 @@ function statusMsg(st?: string): string | null {
   return null;
 }
 
-export default function Login() {
+export default function Login({ inicial = "entrar" }: { inicial?: "entrar" | "recuperar" }) {
   const { signIn, status } = useAuth();
   const nav = useNavigate();
   const loc = useLocation() as { state?: { from?: string; status?: string } };
@@ -28,6 +38,26 @@ export default function Login() {
   // conta desativada ou sem perfil enquanto estava no app
   useEffect(() => { const m = statusMsg(status); if (m) setErro(m); }, [status]);
   const [busy, setBusy] = useState(false);
+  const [modo, setModo] = useState(inicial);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => () => setSegurarEntrada(false), []);
+
+  // troca entrar ↔ recuperar senha com a cortina dentro do card
+  const trocar = (proximo: "entrar" | "recuperar") => {
+    if (!card.current) return setModo(proximo);
+    transicaoTroca(card.current, { tipo: TIPO, onMeio: () => { setModo(proximo); setErro(null); nav(proximo === "recuperar" ? "/esqueci-senha" : "/login", { replace: true, state: loc.state }); } });
+  };
+
+  // login certo: a prancha "planta" cobre a tela, o painel carrega por baixo e ela abre já no painel
+  const entrarNoPainel = async (acao: () => Promise<unknown>) => {
+    setSegurarEntrada(true);
+    try { await acao(); } catch (x) { setSegurarEntrada(false); throw x; }
+    await entradaPlanta(() => {
+      const from = loc.state?.from;
+      if (from && from !== "/login") nav(from, { replace: true });
+      setSegurarEntrada(false);
+    });
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,12 +72,12 @@ export default function Login() {
     if (Object.keys(er).length) return;
     setBusy(true); setErro(null);
     try {
-      const st = await signIn(email, senha);
-      // o AuthProvider valida perfil/ativo; PublicOnly redireciona conforme o papel
-      const m = statusMsg(st);
-      if (m) { setErro(m); return; }
-      const from = loc.state?.from;
-      if (from && from !== "/login") nav(from, { replace: true });
+      await entrarNoPainel(async () => {
+        const st = await signIn(email, senha);
+        // o AuthProvider valida perfil/ativo; PublicOnly redireciona conforme o papel
+        const m = statusMsg(st);
+        if (m) throw new Error(m);
+      });
     } catch (err) {
       setErro(friendlyError(err, "Não foi possível entrar. Tente novamente."));
     } finally {
@@ -56,28 +86,34 @@ export default function Login() {
   };
 
   return (
-    <AuthLayout>
-      <div className="text-center lg:text-left">
-        <h1 className="text-2xl font-bold">Bem-vindo!</h1>
-        <p className="mt-1 text-sm text-muted">Faça login para continuar</p>
-      </div>
-      <form onSubmit={submit} noValidate className="mt-7 space-y-4">
-        {erro && <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-bad/30 bg-bad/10 px-3.5 py-3 text-sm text-red-200"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{erro}</div>}
-        <Field label="Usuário ou e-mail" htmlFor="email" error={errors.email} required>
-          <Input id="email" type="text" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="username" placeholder="seu.usuario ou seu@email.com" value={email}
-            invalid={!!errors.email} onChange={(e) => { setEmail(e.target.value); setErrors((x) => ({ ...x, email: undefined })); }} disabled={busy} />
-        </Field>
-        <Field label="Senha" htmlFor="senha" error={errors.senha} required>
-          <PasswordInput id="senha" autoComplete="current-password" placeholder="••••••••" value={senha}
-            invalid={!!errors.senha} onChange={(e) => { setSenha(e.target.value); setErrors((x) => ({ ...x, senha: undefined })); }} disabled={busy} />
-        </Field>
-        <div className="flex justify-end">
-          <Link to="/esqueci-senha" className="text-sm text-pearl-soft hover:underline">Esqueci minha senha</Link>
+    <AuthCard ref={card} painel={PAINEL[modo]}>
+      {modo === "recuperar" ? (
+        <RecuperarSenha loginInicial={email} onVoltar={() => trocar("entrar")} onEntrar={entrarNoPainel} />
+      ) : (
+        <div className="auth-entra">
+          <div className="text-center lg:text-left">
+            <h2 className="text-2xl font-bold">Bem-vindo!</h2>
+            <p className="mt-1 text-sm text-muted">Faça login para continuar</p>
+          </div>
+          <form onSubmit={submit} noValidate className="mt-7 space-y-4">
+            {erro && <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-bad/30 bg-bad/10 px-3.5 py-3 text-sm text-red-200"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{erro}</div>}
+            <Field label="Usuário ou e-mail" htmlFor="email" error={errors.email} required>
+              <Input id="email" type="text" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="username" placeholder="seu.usuario ou seu@email.com" value={email}
+                invalid={!!errors.email} onChange={(e) => { setEmail(e.target.value); setErrors((x) => ({ ...x, email: undefined })); }} disabled={busy} />
+            </Field>
+            <Field label="Senha" htmlFor="senha" error={errors.senha} required>
+              <PasswordInput id="senha" autoComplete="current-password" placeholder="••••••••" value={senha}
+                invalid={!!errors.senha} onChange={(e) => { setSenha(e.target.value); setErrors((x) => ({ ...x, senha: undefined })); }} disabled={busy} />
+            </Field>
+            <div className="flex justify-end">
+              <button type="button" onClick={() => trocar("recuperar")} className="text-sm text-pearl-soft hover:underline">Esqueci minha senha</button>
+            </div>
+            <Button type="submit" size="lg" className="w-full" loading={busy} icon={!busy && <LogIn className="h-4 w-4" />}>{busy ? "Entrando…" : "Entrar"}</Button>
+          </form>
+          {DemoLogins && <Suspense fallback={null}><DemoLogins onPick={(e: string) => { setEmail(e); setSenha("demonstracao"); }} /></Suspense>}
+          <p className="mt-8 text-center text-xs text-muted">Acesso restrito. Contas são criadas pelo administrador.</p>
         </div>
-        <Button type="submit" size="lg" className="w-full" loading={busy} icon={!busy && <LogIn className="h-4 w-4" />}>{busy ? "Entrando…" : "Entrar"}</Button>
-      </form>
-      {DemoLogins && <Suspense fallback={null}><DemoLogins onPick={(e: string) => { setEmail(e); setSenha("demonstracao"); }} /></Suspense>}
-      <p className="mt-8 text-center text-xs text-muted">Acesso restrito. Contas são criadas pelo administrador.</p>
-    </AuthLayout>
+      )}
+    </AuthCard>
   );
 }

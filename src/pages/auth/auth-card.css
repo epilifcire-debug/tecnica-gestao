@@ -1,0 +1,23 @@
+/* Card de login no padrão EFCsys (modelo do Wine), nas cores da Técnica: painel preto da marca
+   recortado em elipse com filete perolado, formulário ao lado. No celular a marca fica em cima. */
+.auth-card { --transicao: #09090B; --transicao-borda: #E2DED6; position: relative; width: min(960px, 100%); min-height: 580px;
+  background: rgb(var(--surface)); border: 1px solid rgb(var(--line) / .7); border-radius: 22px; overflow: hidden; box-shadow: 0 24px 60px -28px rgb(0 0 0 / .85); }
+.auth-rim, .auth-brand { position: absolute; inset: 0 auto 0 0; width: 56%; }
+.auth-rim { background: rgb(var(--pearl)); clip-path: ellipse(100.5% 125.5% at 0% 50%); }
+.auth-brand { background: #09090B; clip-path: ellipse(100% 125% at 0% 50%); padding: 44px 18% 44px 48px; display: flex; flex-direction: column; overflow: hidden; }
+.auth-brand-fundo { position: absolute; inset: 0; opacity: .55; }
+.auth-brand > * { position: relative; }
+.auth-side { position: relative; margin-left: 54%; width: 46%; min-height: 580px; padding: 44px 48px; display: flex; flex-direction: column; justify-content: center; }
+.auth-tag { margin-top: auto; font-size: 12px; font-weight: 600; letter-spacing: .32em; color: rgb(var(--pearl)); }
+.auth-titulo { margin: 8px 0 10px; font: 600 clamp(34px, 4vw, 46px)/1.08 "Montserrat", system-ui, sans-serif; color: rgb(var(--pearl-soft)); }
+.auth-texto { max-width: 30ch; font-size: 14px; color: rgb(var(--ink) / .72); }
+@media (max-width: 760px) {
+  .auth-card { min-height: 0; border-radius: 18px; }
+  .auth-rim { display: none; }
+  .auth-brand { position: relative; inset: auto; width: 100%; height: 210px; clip-path: ellipse(130% 100% at 50% 0%); padding: 24px; align-items: center; justify-content: center; }
+  .auth-tag, .auth-titulo, .auth-texto { display: none; }
+  .auth-side { margin: 0; width: 100%; min-height: 0; padding: 22px 22px 28px; }
+}
+.auth-entra { animation: auth-entra .35s ease-out both; }
+@keyframes auth-entra { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .auth-entra { animation: none; } }

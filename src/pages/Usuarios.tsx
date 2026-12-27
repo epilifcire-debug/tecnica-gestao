@@ -103,7 +103,7 @@ function UserForm({ row, onClose, master, self }: { row: Row | null; onClose: ()
     { name: "username", label: "Nome de usuário (login)", required: true, hint: "Minúsculo, sem espaço. Ex.: joao.santos",
       validate: (v) => (/^[a-z0-9._-]{3,30}$/.test(String(v).trim().toLowerCase()) ? null : "Use 3 a 30 letras, números, ponto, hífen ou _.") },
     { name: "email", label: "E-mail (opcional)", type: "email", disabled: () => !isNew, hint: !isNew ? "O e-mail de acesso não pode ser alterado aqui." : "Sem e-mail, a pessoa entra só pelo nome de usuário." },
-    { name: "telefone", label: "Telefone", type: "tel" },
+    { name: "telefone", label: "WhatsApp", type: "tel", hint: "O código para trocar a senha chega no privado deste número, pelo bot da Técnica." },
     { name: "cargo", label: "Cargo / função", hidden: (v) => v.role === "cliente" },
     { name: "role", label: "Perfil de acesso", type: "select", required: true, options: roleOpts, disabled: () => self, hint: self ? "Você não pode alterar o seu próprio perfil." : undefined },
     { name: "cliente_id", label: "Cliente vinculado", type: "ref", ref: { table: "clientes" }, required: true, hidden: (v) => v.role !== "cliente", hint: "O cliente verá somente as obras deste cadastro no Portal." },

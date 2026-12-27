@@ -175,7 +175,7 @@ export function savePdf(doc: any, name: string) {
 }
 
 // ===================================================================== Ordem de compra
-import { OC_PAG_LABEL, ocNumero, ocPagamentos, resumoCustos } from "./oc";
+import { OC_PAG_LABEL, ocNumero, resumoCustos } from "./oc";
 
 function assinaturas(doc: any, y: number, cliente: Row | null, ass: Row[] = []) {
   const h = doc.internal.pageSize.getHeight();
@@ -213,62 +213,133 @@ function secao(doc: any, titulo: string, y: number) {
   return y + 6;
 }
 
-export async function pdfOrdemCompra(oc: Row, itens: Row[], obra: Row, cliente: Row | null, pags: Row[], empresa: Row | null, ass: Row[] = []) {
+const AMARELO: [number, number, number] = [255, 193, 7];
+const VERMELHO: [number, number, number] = [170, 30, 35];
+const CINZA_ESCURO: [number, number, number] = [45, 45, 45];
+/** Condições fixas do modelo da Técnica (as linhas a mais da OC saem depois delas). */
+export const OC_CONDICOES_FIXAS = [
+  "Fornecer exatamente marcas, linhas, bitolas, dimensões, apresentações e quantidades descritas nesta ordem.",
+  "Substituições somente mediante aprovação prévia e expressa da TÉCNICA Engenharia.",
+  "Entregar materiais íntegros, acompanhados de nota fiscal e certificados quando aplicável.",
+  "Informar previamente indisponibilidade, fornecimento parcial ou alteração do prazo confirmado.",
+  "O recebimento físico não representa aceite técnico definitivo; divergências poderão motivar recusa ou substituição.",
+];
+// texto padrão das OCs antigas: não repete no PDF, as fixas já cobrem
+const CONDICOES_ANTIGAS = ["Fornecer os materiais conforme quantidades e valores desta OC.", "Entrega no local de utilização, conferida pelo responsável da obra.", "Nota fiscal em nome do comprador, com CNPJ informado."];
+const juntar = (ns: string[]) => (ns.length === 1 ? ns[0] : `${ns.slice(0, -1).join(", ")} e ${ns[ns.length - 1]}`);
+const up = (v: unknown) => String(v ?? "").trim().toLocaleUpperCase("pt-BR");
+
+/** Ordem de compra no modelo "OC 001/2026 - OBRA" da Técnica (cabeçalho preto + etiqueta amarela). */
+export async function pdfOrdemCompra(oc: Row, itens: Row[], obra: Row, cliente: Row | null, _pags: Row[], empresa: Row | null, ass: Row[] = []) {
   const { jsPDF, autoTable } = await lib();
   const doc = new jsPDF({ unit: "mm", format: "a4" });
-  const curto = (cliente?.nome ?? obra.nome).replace(/^condom[ií]nio( do edif[ií]cio)?\s*/i, "").toUpperCase();
-  header(doc, `${ocNumero(oc)} - ${curto}`, `Emissão ${date(oc.data_emissao)}`, empresa);
-  let y = 40;
-  doc.setFont("helvetica", "bold"); doc.setFontSize(11);
-  doc.text(`ORDEM DE COMPRA - ${(cliente?.nome ?? obra.nome).toUpperCase()}`, 14, y); y += 4;
-  const p = ocPagamentos(oc, pags);
-  const doc_cli = cliente?.documento ? ` - ${cliente.tipo_pessoa === "PF" ? "CPF" : "CNPJ"} ${maskCpfCnpj(cliente.documento)}` : "";
+  const w = doc.internal.pageSize.getWidth(), h = doc.internal.pageSize.getHeight();
+  const nomeObra = String(obra.nome ?? "").replace(/^obra\s+/i, "").trim();
+  const curto = up(nomeObra.split(/\s+/)[0] || nomeObra);
+  const etiqueta = `${ocNumero(oc)} - ${curto}`;
+
+  // cabeçalho: logo em bloco preto + etiqueta amarela com o número
+  doc.setFillColor(...DARK); doc.roundedRect(14, 8, 82, 24, 3, 3, "F");
+  doc.setFillColor(245, 245, 245);
+  [0, 1, 2].forEach((i) => doc.roundedRect(22, 13.5 + i * 4.6, 13, 2.9, 0.4, 0.4, "F"));
+  doc.setTextColor(245, 245, 245); doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.setCharSpace(0.6); doc.text("TECNICA", 39, 22);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(6.5); doc.setCharSpace(1.9); doc.text("GESTÃO DE OBRAS", 39.5, 27); doc.setCharSpace(0);
+  doc.setFillColor(...AMARELO); doc.setDrawColor(20, 20, 20); doc.setLineWidth(0.6); doc.roundedRect(102, 8, 94, 24, 3, 3, "FD");
+  doc.setTextColor(20, 20, 20); doc.setFont("helvetica", "bold"); doc.setFontSize(13);
+  doc.text(doc.splitTextToSize(etiqueta, 86), 149, 20, { align: "center", baseline: "middle" });
+
+  let y = 43;
+  doc.setTextColor(...VERMELHO); doc.setFontSize(12);
+  doc.text(doc.splitTextToSize(`ORDEM DE COMPRA - OBRA ${up(nomeObra)}`, w - 28), w / 2, y, { align: "center" });
+  y += 4;
+
+  const aCotar = itens.map((i, n) => ({ i, n: pad(n + 1, 2) })).filter((x) => x.i.a_cotar);
+  const nums = aCotar.map((x) => x.n);
+  const situacao = { rascunho: "MINUTA", emitida: "EMITIDA", a_regularizar: "A REGULARIZAR", cancelada: "CANCELADA" }[oc.situacao as string] ?? up(oc.situacao);
+  const status = nums.length ? `${situacao} - ${nums.length === 1 ? "ITEM" : "ITENS"} ${nums.join(", ")} A COTAR` : situacao;
+  const prazo = [oc.prazo_entrega ? date(oc.prazo_entrega) : "", up(oc.prazo_entrega_obs)].filter(Boolean).join(" / ") || "A CONFIRMAR";
+  const local = up(oc.local_utilizacao || [obra.endereco, obra.cidade && `${obra.cidade}/${obra.uf ?? ""}`].filter(Boolean).join(", ")) || "A CONFIRMAR";
+  const L = { fontStyle: "bold" as const, fillColor: [243, 243, 243] as [number, number, number], textColor: [110, 110, 110] as [number, number, number], fontSize: 7.2 };
+  const par = (a: string, b: string, c: string, d: string) => [{ content: a, styles: L }, b || "—", { content: c, styles: L }, d || "—"];
   autoTable(doc, {
-    startY: y, theme: "grid", head: [["IDENTIFICAÇÃO", "DADOS DA ORDEM"]],
+    startY: y, theme: "grid", margin: { left: 20, right: 20 },
     body: [
-      ["Obra / centro de custo", obra.nome],
-      ["Data de emissão", date(oc.data_emissao)],
-      ["Fornecedor", oc.fornecedor_nome],
-      ["CNPJ do fornecedor", oc.fornecedor_cnpj ? maskCpfCnpj(oc.fornecedor_cnpj) : "A informar"],
-      ["Local de utilização", oc.local_utilizacao || [obra.endereco, obra.cidade && `${obra.cidade}/${obra.uf ?? ""}`].filter(Boolean).join(", ") || "—"],
-      ["Forma de pagamento", oc.forma_pagamento || "A confirmar"],
-      ["Dados de pagamento", oc.dados_pagamento || "Não informados - pagamento a confirmar"],
-      ["Solicitante / data da compra", `${oc.solicitante || "A confirmar"} / ${oc.data_compra ? date(oc.data_compra) : "data a confirmar"}`],
-      ...(oc.prazo_entrega ? [["Prazo de entrega", date(oc.prazo_entrega)]] : []),
-      ...(oc.nf_numero ? [["Documento fiscal", oc.nf_numero]] : []),
-      ["Comprador", `${cliente?.nome ?? "—"}${doc_cli}`],
+      par("OBRA / CENTRO DE CUSTO", up(nomeObra), "DATA DE EMISSÃO", date(oc.data_emissao)),
+      par("FORNECEDOR", up(oc.fornecedor_nome), "SOLICITANTE", up(oc.solicitante) || "TÉCNICA ENGENHARIA"),
+      par("CNPJ / CPF", oc.fornecedor_cnpj ? maskCpfCnpj(oc.fornecedor_cnpj) : "A INFORMAR", "PRAZO DE ENTREGA", prazo),
+      par("LOCAL DE ENTREGA", local, "FORMA DE PAGAMENTO", up(oc.forma_pagamento) || "A CONFIRMAR"),
+      par("DADOS DE PAGAMENTO", up(oc.dados_pagamento) || "A CONFIRMAR", "STATUS", status),
+      par("REFERÊNCIA", up(oc.referencia), "CONTATO FORNECEDOR", up(oc.fornecedor_contato)),
     ],
-    styles: { fontSize: 9, cellPadding: 2.4, lineColor: [225, 225, 225] },
-    headStyles: { fillColor: DARK, textColor: [245, 245, 245] },
-    columnStyles: { 0: { cellWidth: 58, fontStyle: "bold", fillColor: [246, 244, 238] } },
+    styles: { fontSize: 8.2, cellPadding: 2.6, lineColor: [222, 222, 222], textColor: [30, 30, 30], valign: "middle" },
+    columnStyles: { 0: { cellWidth: 30 }, 1: { cellWidth: 61 }, 2: { cellWidth: 30 }, 3: { cellWidth: 49 } },
   });
-  y = (doc as any).lastAutoTable.finalY + 5;
+  y = (doc as any).lastAutoTable.finalY + 4;
+
+  const total = itens.filter((i) => !i.a_cotar).reduce((a, i) => a + Number(i.subtotal ?? Number(i.quantidade) * Number(i.valor_unitario)), 0);
+  const rotuloTotal = nums.length ? `VALOR PARCIAL DA ORDEM (SEM ${nums.length === 1 ? "O ITEM" : "OS ITENS"} ${juntar(nums).replace(" e ", " E ")})` : "VALOR TOTAL DA ORDEM";
   autoTable(doc, {
-    startY: y, theme: "grid",
-    head: [["ITEM", "DESCRIÇÃO", "UN.", "QTD.", "UNITÁRIO", "TOTAL"]],
-    body: itens.map((i, n) => [pad(n + 1, 2), i.descricao, i.unidade, number(i.quantidade), money(i.valor_unitario), money(i.subtotal)]),
-    foot: [[{ content: "VALOR TOTAL DA ORDEM", colSpan: 5, styles: { halign: "left" } }, money(oc.total)]],
-    styles: { fontSize: 9, cellPadding: 2.4, lineColor: [225, 225, 225] },
-    headStyles: { fillColor: DARK, textColor: [245, 245, 245] },
-    footStyles: { fillColor: [238, 235, 229], textColor: [20, 20, 20], fontStyle: "bold" },
-    columnStyles: { 0: { cellWidth: 15, halign: "center" }, 2: { cellWidth: 14, halign: "center" }, 3: { cellWidth: 14, halign: "right" }, 4: { cellWidth: 28, halign: "right" }, 5: { cellWidth: 30, halign: "right" } },
+    startY: y, theme: "grid", margin: { left: 14, right: 14 },
+    head: [["ITEM", "CÓDIGO", "DESCRIÇÃO TÉCNICA", "UNID.", "QTD.", "PREÇO UNIT.", "TOTAL"]],
+    body: itens.map((i, n) => [pad(n + 1, 2), i.codigo || (i.a_cotar ? "A COTAR" : "—"), i.descricao, i.unidade, number(i.quantidade),
+      i.a_cotar ? "A COTAR" : money(i.valor_unitario), i.a_cotar ? "A COTAR" : money(i.subtotal ?? Number(i.quantidade) * Number(i.valor_unitario))]),
+    foot: [[{ content: rotuloTotal, colSpan: 6, styles: { halign: "left" } }, { content: money(total), styles: { fillColor: AMARELO, textColor: [20, 20, 20], halign: "center" } }]],
+    styles: { fontSize: 8.2, cellPadding: 2.3, lineColor: [222, 222, 222], textColor: [30, 30, 30], valign: "middle" },
+    headStyles: { fillColor: CINZA_ESCURO, textColor: [255, 255, 255], halign: "center", fontSize: 7.6 },
+    footStyles: { fillColor: CINZA_ESCURO, textColor: [255, 255, 255], fontStyle: "bold", fontSize: 9 },
+    alternateRowStyles: { fillColor: [248, 248, 248] },
+    columnStyles: { 0: { cellWidth: 12, halign: "center" }, 1: { cellWidth: 20, halign: "center" }, 3: { cellWidth: 14, halign: "center" }, 4: { cellWidth: 13, halign: "center" }, 5: { cellWidth: 25, halign: "center" }, 6: { cellWidth: 27, halign: "center" } },
   });
-  y = (doc as any).lastAutoTable.finalY + 9;
-  const conds = String(oc.condicoes ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
-  if (conds.length) {
-    y = secao(doc, "Condições de fornecimento e aceite", y);
-    doc.setFontSize(9); doc.setTextColor(40, 40, 40);
-    for (const c of conds) { const l = doc.splitTextToSize(`•  ${c}`, 178); doc.text(l, 16, y); y += l.length * 4.4 + 1; }
+  y = (doc as any).lastAutoTable.finalY + 6;
+
+  // condições: as 5 fixas + referência do orçamento + linhas próprias da OC
+  const extras = String(oc.condicoes ?? "").split("\n").map((s) => s.trim()).filter((s) => s && !CONDICOES_ANTIGAS.includes(s));
+  const comPreco = itens.map((i, n) => ({ i, n: pad(n + 1, 2) })).filter((x) => !x.i.a_cotar).map((x) => x.n);
+  const conds = [...OC_CONDICOES_FIXAS];
+  const pend = nums.length ? `${nums.length === 1 ? `O item ${nums[0]} permanece pendente` : `Os itens ${juntar(nums)} permanecem pendentes`} de cotação.` : "";
+  if (oc.referencia && comPreco.length) {
+    const quais = comPreco.length === itens.length ? "desta ordem têm" : comPreco.length === 1 ? `do item ${comPreco[0]} têm` : `dos itens ${juntar(comPreco)} têm`;
+    conds.push(`Os preços ${quais} como referência ${String(oc.referencia).trim()} e devem ser confirmados pelo fornecedor antes do faturamento.${pend ? ` ${pend}` : ""}`);
+  } else if (pend) conds.push(pend);
+  conds.push(...extras);
+  if (y > h - 60) { doc.addPage(); y = 20; }
+  doc.setFillColor(...CINZA_ESCURO); doc.rect(14, y, w - 28, 7, "F");
+  doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text("CONDIÇÕES DE FORNECIMENTO E ACEITE", 17, y + 4.8);
+  y += 10.5; doc.setFont("helvetica", "normal"); doc.setFontSize(7.6); doc.setTextColor(40, 40, 40);
+  for (const c of conds) {
+    const l = doc.splitTextToSize(`•  ${c}`, w - 30);
+    if (y + l.length * 3.4 > h - 20) { doc.addPage(); y = 20; }
+    doc.text(l, 15, y); y += l.length * 3.4 + 0.6;
+  }
+
+  // assinaturas do modelo (a assinatura eletrônica da Técnica entra sobre "Elaborado por")
+  y += 18; if (y > h - 40) { doc.addPage(); y = 40; }
+  const tec = ass.find((s) => s.parte === "tecnica"), cli = ass.find((s) => s.parte === "cliente");
+  for (const [x, rot] of [[60, "ELABORADO POR: Engenharia / Suprimentos"], [150, "APROVADO POR: Diretor Técnico"]] as const) {
+    if (x === 60 && tec?.assinatura_img) { try { doc.addImage(tec.assinatura_img, "PNG", x - 28, y - 17, 56, 16); } catch { /* imagem inválida: fica o registro */ } }
+    doc.setDrawColor(90, 90, 90); doc.setLineWidth(0.3); doc.line(x - 38, y, x + 38, y);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(7.8); doc.setTextColor(60, 60, 60); doc.text(rot, x, y + 4.5, { align: "center" });
+  }
+  y += 10;
+  doc.setFont("helvetica", "normal"); doc.setFontSize(6.8);
+  for (const a of [tec, cli].filter(Boolean) as Row[]) {
+    const quando = new Date(a.assinado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    const quem = a.parte === "cliente" ? `Ciência do cliente${cliente?.nome ? ` (${cliente.nome})` : ""}` : "TÉCNICA Engenharia";
+    doc.setTextColor(40, 90, 60); doc.text(`${quem}: assinado eletronicamente por ${a.nome} em ${quando} · SHA-256 ${String(a.documento_hash).slice(0, 24)}…`, w / 2, y, { align: "center", maxWidth: w - 30 });
     y += 4;
   }
-  y = assinaturas(doc, Math.max(y + 22, 228), cliente, ass);
-  // carimbo de situação do pagamento
-  doc.saveGraphicsState();
-  doc.setGState(new (doc as any).GState({ opacity: 0.13 }));
-  doc.setTextColor(60, 60, 60); doc.setFont("helvetica", "bold"); doc.setFontSize(34);
-  doc.text((p.status === "a_confirmar" ? "Pagamento a confirmar" : OC_PAG_LABEL[p.status].label.split(";")[0]).toUpperCase(), 105, 150, { align: "center", angle: 18 });
-  doc.restoreGraphicsState();
-  footer(doc, empresa);
+
+  // rodapé do modelo
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i);
+    doc.setFillColor(110, 110, 110); [0, 1, 2].forEach((k) => doc.rect(14, h - 11.6 + k * 1.2, 3, 0.6, "F"));
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.2); doc.setTextColor(90, 90, 90);
+    doc.text("Ordem de compra - TÉCNICA Engenharia", 19, h - 10);
+    doc.text(etiqueta, 85, h - 10);
+    const assinatura = empresa?.assinatura_visivel === false ? "" : "Desenvolvido por EFCsys   ";
+    doc.text(`${assinatura}Página ${i} de ${n}`, w - 14, h - 10, { align: "right" });
+  }
   return doc;
 }
 

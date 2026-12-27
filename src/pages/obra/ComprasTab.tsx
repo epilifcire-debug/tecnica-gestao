@@ -155,8 +155,8 @@ export function ComprasTab({ obra, portal = false }: { obra: Obra; portal?: bool
 }
 
 // ====================================================================== OC (ver / editar / assinar)
-type Item = { id?: string; descricao: string; unidade: string; quantidade: string; valor_unitario: string };
-const vazio = (): Item => ({ descricao: "", unidade: "un.", quantidade: "1", valor_unitario: "" });
+type Item = { id?: string; codigo: string; descricao: string; unidade: string; quantidade: string; valor_unitario: string; a_cotar: boolean };
+const vazio = (): Item => ({ codigo: "", descricao: "", unidade: "un.", quantidade: "1", valor_unitario: "", a_cotar: false });
 /** Unidades fixas: evita "m3", "M³", "metro cubico" para a mesma coisa. */
 const UNIDADES = ["un.", "pç", "par", "jogo", "kit", "cx", "pct", "saco", "lata", "galão", "balde", "rolo", "barra", "tubo",
   "m", "m²", "m³", "kg", "t", "L", "milheiro", "cento", "h", "diária", "mês", "verba"];
@@ -164,15 +164,15 @@ const optsUnidade = (atual: string) => (UNIDADES.includes(atual) || !atual ? UNI
 /** Exemplo preenchido: mostra como cadastrar uma OC (substitua pelos dados reais). */
 const EXEMPLO = {
   f: { fornecedor_nome: "Casa do Construtor Ltda", fornecedor_cnpj: "11222333000181", objeto: "cimento, areia e tinta para a fachada",
-    solicitante: "Eng.º responsável", forma_pagamento: "Pix", dados_pagamento: "Chave Pix: CNPJ do fornecedor",
+    solicitante: "Técnica Engenharia", forma_pagamento: "Pix - à vista", dados_pagamento: "Chave Pix: CNPJ do fornecedor",
+    prazo_entrega_obs: "Estoque imediato / a confirmar", referencia: "Orçamento nº 0001", fornecedor_contato: "(79) 0000-0000 | Vendas",
     observacoes: "Entrega combinada para a manhã; conferir lote da tinta." },
   itens: [
-    { descricao: "Cimento CP II 50 kg", unidade: "saco", quantidade: "20", valor_unitario: "38,90" },
-    { descricao: "Areia média lavada", unidade: "m³", quantidade: "3", valor_unitario: "120,00" },
-    { descricao: "Tinta acrílica fosca branca 18 L", unidade: "lata", quantidade: "2", valor_unitario: "289,90" },
+    { codigo: "1001", descricao: "Cimento CP II 50 kg", unidade: "saco", quantidade: "20", valor_unitario: "38,90", a_cotar: false },
+    { codigo: "1002", descricao: "Areia média lavada", unidade: "m³", quantidade: "3", valor_unitario: "120,00", a_cotar: false },
+    { codigo: "", descricao: "Tinta acrílica fosca branca 18 L", unidade: "lata", quantidade: "2", valor_unitario: "", a_cotar: true },
   ] as Item[],
 };
-const CONDICOES = "Fornecer os materiais conforme quantidades e valores desta OC.\nEntrega no local de utilização, conferida pelo responsável da obra.\nNota fiscal em nome do comprador, com CNPJ informado.";
 const num = (v: string) => Number(String(v).replace(/\./g, "").replace(",", ".")) || 0;
 const br = (v: unknown) => (v == null || v === "" ? "" : String(v).replace(".", ","));
 
@@ -187,7 +187,7 @@ function OcModal({ obra, oc, pags, ass, onClose, onCreated }: { obra: Obra; oc: 
   const jaAssinei = minhas.some((a) => a.parte === minhaParte);
 
   const [f, setF] = useState<Row>(() => oc ?? {
-    obra_id: obra.id, situacao: "emitida", data_emissao: today(), status_pagamento: "a_confirmar", condicoes: CONDICOES,
+    obra_id: obra.id, situacao: "emitida", data_emissao: today(), status_pagamento: "a_confirmar", solicitante: "Técnica Engenharia",
     local_utilizacao: [obra.endereco, obra.cidade && `${obra.cidade}/${obra.uf ?? ""}`].filter(Boolean).join(", "),
   });
   const set = (k: string) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
@@ -197,9 +197,9 @@ function OcModal({ obra, oc, pags, ass, onClose, onCreated }: { obra: Obra; oc: 
   const [pagando, setPagando] = useState(false);
   const itensQ = useList<Row>("oc_itens", { eq: { oc_id: oc?.id }, order: [{ col: "ordem" }] }, !!oc);
   useEffect(() => {
-    if (itensQ.data) setItens(itensQ.data.length ? itensQ.data.map((i) => ({ id: i.id, descricao: i.descricao, unidade: i.unidade, quantidade: br(i.quantidade), valor_unitario: br(i.valor_unitario) })) : [vazio()]);
+    if (itensQ.data) setItens(itensQ.data.length ? itensQ.data.map((i) => ({ id: i.id, codigo: i.codigo ?? "", descricao: i.descricao, unidade: i.unidade, quantidade: br(i.quantidade), valor_unitario: br(i.valor_unitario), a_cotar: !!i.a_cotar })) : [vazio()]);
   }, [itensQ.data]);
-  const total = itens.reduce((a, i) => a + Math.round(num(i.quantidade) * num(i.valor_unitario) * 100) / 100, 0);
+  const total = itens.reduce((a, i) => a + (i.a_cotar ? 0 : Math.round(num(i.quantidade) * num(i.valor_unitario) * 100) / 100), 0);
   const meusPags = oc ? pags.filter((p) => p.oc_id === oc.id) : [];
   const p = oc ? ocPagamentos(oc, pags) : null;
 
@@ -209,15 +209,15 @@ function OcModal({ obra, oc, pags, ass, onClose, onCreated }: { obra: Obra; oc: 
     const validos = itens.filter((i) => i.descricao.trim());
     if (f.situacao === "emitida" && (!validos.length || validos.some((i) => num(i.quantidade) <= 0))) throw new UserError("Uma OC emitida precisa de itens com quantidade.");
     const base = ["fornecedor_nome", "objeto", "data_emissao", "data_compra", "solicitante", "forma_pagamento", "dados_pagamento", "local_utilizacao",
-      "prazo_entrega", "recebido_em", "status_pagamento", "nf_numero", "condicoes", "observacoes", "situacao"];
+      "prazo_entrega", "prazo_entrega_obs", "referencia", "fornecedor_contato", "recebido_em", "status_pagamento", "nf_numero", "condicoes", "observacoes", "situacao"];
     const row: Row = Object.fromEntries(base.map((k) => [k, f[k] === "" ? null : f[k] ?? null]));
     row.fornecedor_cnpj = String(f.fornecedor_cnpj ?? "").replace(/\D/g, "") || null;
-    if (travada) for (const k of ["fornecedor_nome", "fornecedor_cnpj", "objeto", "data_emissao", "forma_pagamento", "dados_pagamento", "local_utilizacao", "condicoes", "situacao"]) delete row[k];
+    if (travada) for (const k of ["fornecedor_nome", "fornecedor_cnpj", "objeto", "data_emissao", "forma_pagamento", "dados_pagamento", "local_utilizacao", "condicoes", "situacao", "referencia", "fornecedor_contato", "prazo_entrega_obs"]) delete row[k];
     const salvo = oc ? await api().update<Row>("ordens_compra", oc.id, row) : await api().insert<Row>("ordens_compra", { ...row, obra_id: obra.id });
     if (!travada) {
       for (const id of removidos) await api().remove("oc_itens", id);
       for (const [k, i] of validos.entries()) {
-        const it = { descricao: i.descricao.trim(), unidade: i.unidade || "un.", quantidade: num(i.quantidade), valor_unitario: num(i.valor_unitario), ordem: k };
+        const it = { codigo: i.codigo.trim() || null, descricao: i.descricao.trim(), unidade: i.unidade || "un.", quantidade: num(i.quantidade), valor_unitario: i.a_cotar ? 0 : num(i.valor_unitario), a_cotar: i.a_cotar, ordem: k };
         if (i.id) await api().update("oc_itens", i.id, it); else await api().insert("oc_itens", { ...it, oc_id: salvo.id });
       }
     }
@@ -264,7 +264,10 @@ function OcModal({ obra, oc, pags, ass, onClose, onCreated }: { obra: Obra; oc: 
           <Field label="Data da compra"><Input type="date" value={f.data_compra ?? ""} onChange={set("data_compra")} disabled={!gestor} /></Field>
           <Field label="Forma de pagamento"><Input value={f.forma_pagamento ?? ""} onChange={set("forma_pagamento")} placeholder="Pix, boleto, cartão…" disabled={ro} /></Field>
           <Field label="Dados de pagamento"><Input value={f.dados_pagamento ?? ""} onChange={set("dados_pagamento")} placeholder="Chave Pix, banco…" disabled={ro} /></Field>
-          <Field label="Local de utilização" className="sm:col-span-2"><Input value={f.local_utilizacao ?? ""} onChange={set("local_utilizacao")} disabled={ro} /></Field>
+          <Field label="Prazo de entrega"><Input value={f.prazo_entrega_obs ?? ""} onChange={set("prazo_entrega_obs")} placeholder="Ex.: estoque imediato / a confirmar" disabled={ro} /></Field>
+          <Field label="Contato do fornecedor"><Input value={f.fornecedor_contato ?? ""} onChange={set("fornecedor_contato")} placeholder="Telefone | nome do vendedor" disabled={ro} /></Field>
+          <Field label="Referência" className="sm:col-span-2" hint="Orçamento do fornecedor que deu os preços. Sai no PDF e nas condições."><Input value={f.referencia ?? ""} onChange={set("referencia")} placeholder="Ex.: Orçamento nº 123 de 17/08/2026" disabled={ro} /></Field>
+          <Field label="Local de entrega" className="sm:col-span-2"><Input value={f.local_utilizacao ?? ""} onChange={set("local_utilizacao")} disabled={ro} /></Field>
           {gestor && <>
             <Field label="Status do pagamento" hint="Usado enquanto não há pagamento lançado."><Select value={f.status_pagamento} onChange={set("status_pagamento")} options={[{ value: "a_confirmar", label: "A confirmar" }, { value: "pendente", label: "Pagamento pendente" }, { value: "faturado", label: "Faturado" }]} /></Field>
             <Field label="Nota fiscal"><Input value={f.nf_numero ?? ""} onChange={set("nf_numero")} placeholder="NF-e nº" /></Field>
@@ -296,7 +299,7 @@ function OcModal({ obra, oc, pags, ass, onClose, onCreated }: { obra: Obra; oc: 
         </section>
 
         <section className="grid gap-3 sm:grid-cols-2">
-          <Field label="Condições de fornecimento e aceite" hint="Uma condição por linha."><Textarea rows={4} value={f.condicoes ?? ""} onChange={set("condicoes")} disabled={ro} /></Field>
+          <Field label="Condições extras" hint="As 5 condições padrão da Técnica já saem no PDF. Escreva aqui só o que for a mais, uma por linha."><Textarea rows={4} value={f.condicoes ?? ""} onChange={set("condicoes")} disabled={ro} /></Field>
           <Field label="Informações / pendências"><Textarea rows={4} value={f.observacoes ?? ""} onChange={set("observacoes")} disabled={!gestor} /></Field>
         </section>
 
