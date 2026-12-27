@@ -52,6 +52,7 @@ export default defineConfig(({ mode }) => ({
   ],
   build: {
     chunkSizeWarningLimit: 900,
+    reportCompressedSize: false, // o cálculo de gzip no fim do build gasta memória e tempo à toa no servidor
     rollupOptions: {
       output: {
         manualChunks: {
