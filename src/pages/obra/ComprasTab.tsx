@@ -17,6 +17,7 @@ import { Carregando, EmptyState, ErrorState, ListSkeleton } from "@/components/u
 import { Modal, useConfirm } from "@/components/ui/Modal";
 import { Field, Input, Select, Switch, Textarea } from "@/components/ui/Form";
 import { openFile } from "./DocsTab";
+import { SolicitacoesMaterial } from "./SolicitacoesMaterial";
 
 const TABELAS = ["ordens_compra", "oc_itens", "oc_pagamentos", "oc_assinaturas"];
 
@@ -98,6 +99,8 @@ export function ComprasTab({ obra, portal = false }: { obra: Obra; portal?: bool
           <div key={k as string} className="card p-4"><p className="text-[12px] text-muted">{k}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(v as number)}</p></div>
         ))}
       </div>
+
+      {!portal && <SolicitacoesMaterial obraId={obra.id} gestor={gestor} />}
 
       {portal && pendentesCliente > 0 && (
         <div className="flex items-center gap-3 rounded-2xl border border-pearl/40 bg-pearl/10 p-4 text-sm">
