@@ -20,6 +20,7 @@ const LIMITE_LISTA = 1000; // mesmo corte do Supabase
 const TECH_DOMAIN = "usuarios.tecnica.local";
 const RPCS = new Set(["aprovar_orcamento", "duplicar_orcamento", "gerar_parcelas", "busca_global", "dashboard_resumo", "assinar_oc", "revogar_assinaturas_oc"]);
 const IDENT = /^[a-z_][a-z0-9_]{0,62}$/;
+const BOT_SCHEMA = /^[a-z_][a-z0-9_]*$/.test(env("BOT_SCHEMA", "tecnica_bot")) ? env("BOT_SCHEMA", "tecnica_bot") : "tecnica_bot";
 
 // ---------------------------------------------------------------- catálogo (lista fixa de tabelas/colunas)
 let CAT = null; // { tabelas: {t: {col: tipo}}, funcs: {f: {args:Set, linhas:boolean}} }
@@ -272,13 +273,22 @@ async function usuarioPorLogin(login) {
 }
 async function enviarCodigo(u, codigo) {
   const url = env("BOT_URL").replace(/\/+$/, ""), token = env("BOT_INTEGRACAO_TOKEN");
-  if (!url || !token || !u.telefone) { console.warn("[tecnica] código de senha não enviado: sem bot configurado ou sem WhatsApp na conta."); return; }
+  const texto = `Técnica Engenharia\nSeu código é *${codigo}*\nVale 10 minutos. Não passe para ninguém.\nSe não foi você que pediu, ignore esta mensagem.`;
+  if (!u.telefone) { console.warn("[tecnica] código de senha não enviado: conta sem WhatsApp."); return; }
+  if (!url) {
+    // Bot do Técnica (repo tecnica-bot) sem página web: o código entra direto na fila dele, no mesmo banco.
+    try {
+      await pool.query(`insert into ${BOT_SCHEMA}.saida (telefone, texto, chave, origem) values ($1, $2, $3, 'tecnica')`,
+        [u.telefone, texto, `codigo-senha:${u.id}:${Date.now()}`]);
+    } catch (e) { console.warn("[tecnica] código de senha não enviado: fila do bot indisponível.", e.code || e.message); }
+    return;
+  }
+  if (!token) { console.warn("[tecnica] código de senha não enviado: falta BOT_INTEGRACAO_TOKEN."); return; }
   try {
     const r = await fetch(`${url}/api/enviar`, {
       method: "POST", signal: AbortSignal.timeout(10_000),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ telefone: u.telefone, chave: `codigo-senha:${u.id}:${Date.now()}`,
-        texto: `Técnica Engenharia\nSeu código é *${codigo}*\nVale 10 minutos. Não passe para ninguém.\nSe não foi você que pediu, ignore esta mensagem.` }),
+      body: JSON.stringify({ telefone: u.telefone, chave: `codigo-senha:${u.id}:${Date.now()}`, texto }),
     });
     if (!r.ok) console.warn(`[tecnica] bot recusou o código de senha (HTTP ${r.status}).`);
   } catch (e) { console.warn("[tecnica] bot fora do ar para o código de senha:", e.message); }
@@ -440,6 +450,24 @@ async function usuarios(caller, b) {
   });
 }
 
+// ---------------------------------------------------------------- WhatsApp do bot (tela de admin)
+// O bot (repo tecnica-bot) não tem página web: ele grava o status e o QR no schema dele e o app só lê.
+async function exigirAdmin(req) {
+  const s = await exigirSessao(req);
+  const eu = (await pool.query("select r.role, p.ativo from tecnica.user_roles r join tecnica.profiles p on p.id = r.user_id where r.user_id = $1", [s.id])).rows[0];
+  if (!eu?.ativo || !ADMIN.includes(eu.role)) throw new Erro(403, "Só administradores veem o WhatsApp do bot.", "42501");
+  return s;
+}
+const semBot = (e) => e?.code === "42P01" || e?.code === "3F000" || e?.code === "42501";
+async function botWhatsapp() {
+  try {
+    const r = (await pool.query(`select estado, numero, qr_svg, atualizado_em from ${BOT_SCHEMA}.wa_estado where id = 1`)).rows[0];
+    if (!r) return { instalado: false };
+    const numero = r.numero ? `${r.numero.slice(0, 4)}…${r.numero.slice(-4)}` : null;
+    return { instalado: true, estado: r.estado, numero, qr_svg: r.estado === "aguardando_qr" ? r.qr_svg : null, atualizado_em: r.atualizado_em };
+  } catch (e) { if (semBot(e)) return { instalado: false }; throw e; }
+}
+
 // ---------------------------------------------------------------- roteador
 /** Devolve true se tratou o pedido. */
 export async function api(req, res, path) {
@@ -470,6 +498,16 @@ export async function api(req, res, path) {
     if (path === "/api/auth/codigo/verificar" && m === "POST") return await verificarCodigo(req, res), true;
     if (path === "/api/auth/codigo/confirmar" && m === "POST") return await confirmarCodigo(req, res), true;
 
+    if (path === "/api/bot/whatsapp" && m === "GET") {
+      await exigirAdmin(req);
+      return json(res, 200, await botWhatsapp(), { "Cache-Control": "no-store" }), true;
+    }
+    if (path === "/api/bot/whatsapp/qr" && m === "POST") {
+      await exigirAdmin(req);
+      try { await pool.query(`update ${BOT_SCHEMA}.wa_estado set pedir_qr = true where id = 1`); }
+      catch (e) { if (semBot(e)) throw new Erro(409, "O bot ainda não está ligado a este sistema."); throw e; }
+      return json(res, 200, { ok: true }), true;
+    }
     if (path === "/api/dados" && m === "POST") {
       const s = await exigirSessao(req);
       return json(res, 200, { data: await dados(s.id, await corpoJson(req)) }), true;

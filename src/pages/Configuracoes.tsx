@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/Feedback";
 import { ErrorState } from "@/components/ui/States";
 import { FormGrid, toForm, toPayload, validate, type FieldDef } from "@/components/crud/FormFields";
 import { Signature } from "@/components/layout/Signature";
+import { BotWhatsapp } from "@/components/BotWhatsapp";
 
 const EMPRESA: FieldDef[] = [
   { name: "razao_social", label: "Razão social", required: true },
@@ -64,6 +65,7 @@ export default function Configuracoes() {
           </form>
         )}
       </Card>
+      {(role === "admin_master" || role === "administrador") && <BotWhatsapp />}
     </div>
   );
 }
