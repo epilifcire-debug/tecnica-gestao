@@ -115,7 +115,7 @@ Rodada 1 (Leitor, Crítico, Simplificador), 27/12:
 - `scripts/papeis-admin.mjs` (uma vez, com o usuário do painel; na Shard o nome do dono leva o id do banco e um ponto na frente, exigência do proxy), `db/001_base.sql`, `db/002_tecnica.sql` (gerado por `scripts/gerar-schema.mjs`), `db/003_entrar.sql`. O servidor aplica os `db/*.sql` ao subir (`server/db.mjs`, modelo do efcsys-skills).
 - `server/api.mjs`: dados, RPC, arquivos, login, código de senha e usuários. `src/data/shardApi.ts` no lugar do `supabaseApi.ts`; `@supabase/supabase-js` saiu do app.
 - Senha com o `crypt` do pgcrypto (sem biblioteca de hash no Node).
-- `scripts/criar-master.mjs`: cria ou redefine o Admin Master com provisória de 6 números.
+- Admin Master: criado ao subir o app quando não há nenhum, com `MASTER_EMAIL` e `MASTER_SENHA` (o Eric digita a senha no painel; vale 48 h, troca no 1º acesso). Assim nenhuma senha passa pela conversa.
 - Recuperar senha: código pelo WhatsApp via bot da Técnica (`BOT_URL`/`BOT_INTEGRACAO_TOKEN`, rota `POST /api/enviar` do bot). Envio por e-mail ficou de fora: não há SMTP configurado; sem bot, o Admin Master gera a provisória.
 - Testes: `01_rls_teste.sql` trocado passou inteiro (125 conferências) e `tests/api.test.mjs` (29 conferências) num Postgres local.
 - Banco do Supabase: o Eric disse (27/12) que está quase vazio, app ainda em desenvolvimento. Começar limpo ou copiar: decisão pendente.

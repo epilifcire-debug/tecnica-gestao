@@ -23,6 +23,8 @@ import { api, bancoOk } from "./server/api.mjs";
 import { migrar } from "./server/db.mjs";
 
 await migrar(); // aplica db/*.sql que ainda não rodaram (com trava)
+import { garantirMaster } from "./server/master.mjs";
+console.log(`[tecnica] Admin Master: ${await garantirMaster({ email: process.env.MASTER_EMAIL, senha: process.env.MASTER_SENHA })}`);
 const VERSAO = JSON.stringify({ version: JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8")).version });
 // não entrega mais nada do Supabase: um PWA antigo no celular cai na tela de configuração e não grava mais lá
 const CONFIG = `window.__ENV__ = ${JSON.stringify({ BACKEND: "shard" })};\n`;
