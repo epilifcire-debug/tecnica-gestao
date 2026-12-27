@@ -76,7 +76,8 @@ Iguais aos de hoje (carregando, vazio, erro). Erros do banco chegam no mesmo for
 - **Schema `tecnica` no servidor `efcsys`**, como os outros apps. Não achei um banco novo da Técnica na Shard (só o `efcsys`); se o Eric criou outro, troca só a `DATABASE_URL`.
 - **Arquivos em `bytea`** (padrão dos outros apps), em vez de CDN da Shard. Descartado CDN: mais uma credencial e as regras por obra teriam de ser refeitas.
 - **Mesmo app da Shard** (1 GB) e branch `shard-postgres`; sem app de teste, porque sobra só 1 GB no plano e ele fica para o bot da Técnica.
-- **Schema no banco `database`**, não um banco separado dentro do servidor: o backup automático da Shard só copia o banco `database`. O teste antes da troca é local (Postgres 16 neste ambiente) + a cópia real no schema `tecnica`, que não mexe no app no ar.
+- **Schema no banco `database`**, não um banco separado dentro do servidor: o backup automático da Shard só copia o banco `database`.
+- **Banco confirmado pelo Eric (27/12): o `efcsys` mesmo**, sem banco novo; a Técnica fica separada nos schemas `tecnica*`. O futuro bot da Técnica terá usuário de banco próprio (`tecnica_bot`, login, sem superusuário) com acesso só aos schemas da Técnica, e só ao que ele precisar; nenhum outro app enxerga a Técnica e a Técnica não enxerga os outros apps. O teste antes da troca é local (Postgres 16 neste ambiente) + a cópia real no schema `tecnica`, que não mexe no app no ar.
 - Descartado o banco tipo "supabase" da Shard: pede 2 GB de RAM.
 
 ## Riscos e como voltar atrás
@@ -98,6 +99,7 @@ Iguais aos de hoje (carregando, vazio, erro). Erros do banco chegam no mesmo for
 
 ## Revisão dos peixinhos
 Rodada 1 (Leitor, Crítico, Simplificador), 27/12:
+- Rodada com o Eric: banco = efcsys (confirmado), schema separado, bot com usuário que só vê a Técnica.
 - Papéis `authenticated`/`anon` não eram trocados (BLOQUEIA, 2 peixinhos) → corrigida: troca por palavra inteira de schemas e papéis, provada pelo teste de RLS trocado.
 - Reserva "roda com o usuário do painel" deixaria todo mundo ver tudo (BLOQUEIA) → corrigida: privilégios conferidos na Shard; sem reserva.
 - Limite de tentativas não cobria login por e-mail, provisória de 6 números seria adivinhável (BLOQUEIA) → corrigida: `tecnica.entrar` conta tentativa por login e por IP nos dois caminhos; provisória morre com 5 erros.
