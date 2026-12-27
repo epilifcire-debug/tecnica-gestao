@@ -13,7 +13,6 @@ export function trocar(sql) {
     .replace(/\bwith schema extensions\b/g, "with schema tecnica_ext")
     .replace(/\bauthenticated\b/g, "tecnica_autenticado")
     .replace(/\banon\b/g, "tecnica_anon")
-    .replace(/\bservice_role\b/g, "tecnica_dono");
 }
 
 const raiz = new URL("../", import.meta.url);

@@ -1,5 +1,5 @@
 -- Base que o Supabase dava pronta (Auth e Storage), no mínimo que o SQL da Técnica usa.
--- Schemas, papéis e pgcrypto já foram criados por db/admin/papeis.sql.
+-- Schemas, papéis e pgcrypto já foram criados por scripts/papeis-admin.mjs.
 create table tecnica_auth.users (
   id                 uuid primary key default gen_random_uuid(),
   email              text,

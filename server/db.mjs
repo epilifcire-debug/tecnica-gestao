@@ -56,9 +56,9 @@ export async function migrar(dir = fileURLToPath(new URL("../db/", import.meta.u
   await c.connect();
   try {
     await c.query("SELECT pg_advisory_lock(hashtext($1))", [`migrar:${SCHEMA}`]);
-    // os schemas da Técnica são criados uma vez pelo admin (db/admin/papeis.sql); o dono não tem CREATE no banco
+    // os schemas da Técnica são criados uma vez pelo admin (scripts/papeis-admin.mjs); o dono não tem CREATE no banco
     const { rows } = await c.query("SELECT to_regnamespace($1) IS NOT NULL AS existe", [SCHEMA]);
-    if (!rows[0].existe) throw new Error(`O schema ${SCHEMA} não existe: rode db/admin/papeis.sql com o usuário do painel.`);
+    if (!rows[0].existe) throw new Error(`O schema ${SCHEMA} não existe: rode scripts/papeis-admin.mjs com o usuário do painel.`);
     await c.query("CREATE TABLE IF NOT EXISTS migracoes (arquivo text PRIMARY KEY, aplicado_em timestamptz NOT NULL DEFAULT now())");
     const feitos = new Set((await c.query("SELECT arquivo FROM migracoes")).rows.map((r) => r.arquivo));
     for (const arq of (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort()) {

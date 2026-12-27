@@ -112,7 +112,7 @@ Rodada 1 (Leitor, Crítico, Simplificador), 27/12:
 - `bcryptjs` → cortado: hash no banco com pgcrypto.
 
 ## Como ficou (27/12)
-- `db/admin/papeis.sql` (uma vez, com o usuário do painel), `db/001_base.sql`, `db/002_tecnica.sql` (gerado por `scripts/gerar-schema.mjs`), `db/003_entrar.sql`. O servidor aplica os `db/*.sql` ao subir (`server/db.mjs`, modelo do efcsys-skills).
+- `scripts/papeis-admin.mjs` (uma vez, com o usuário do painel; na Shard o nome do dono leva o id do banco e um ponto na frente, exigência do proxy), `db/001_base.sql`, `db/002_tecnica.sql` (gerado por `scripts/gerar-schema.mjs`), `db/003_entrar.sql`. O servidor aplica os `db/*.sql` ao subir (`server/db.mjs`, modelo do efcsys-skills).
 - `server/api.mjs`: dados, RPC, arquivos, login, código de senha e usuários. `src/data/shardApi.ts` no lugar do `supabaseApi.ts`; `@supabase/supabase-js` saiu do app.
 - Senha com o `crypt` do pgcrypto (sem biblioteca de hash no Node).
 - `scripts/criar-master.mjs`: cria ou redefine o Admin Master com provisória de 6 números.
