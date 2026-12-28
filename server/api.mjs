@@ -4,6 +4,7 @@
 import pg from "pg";
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { pool, tx } from "./db.mjs";
+import { SEGURANCA, bytesBatem, ipDe, log } from "./http.mjs";
 
 // mesmos tipos que o PostgREST entregava: numeric e bigint como número, date como texto
 pg.types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
@@ -12,8 +13,7 @@ pg.types.setTypeParser(1082, (v) => v);
 
 const env = (k, d = "") => String(process.env[k] ?? d).trim();
 const APP_URL = env("APP_URL").replace(/\/+$/, "");
-const SEGREDO = env("APP_SECRET");
-if (SEGREDO.length < 32) console.warn("[tecnica] AVISO: APP_SECRET precisa de 32+ caracteres.");
+const SEGREDO = env("APP_SECRET"); // server.mjs não sobe sem ele (exigirEnv)
 const COOKIE = "tecnica_sessao";
 const DIAS_SESSAO = 30;
 const LIMITE_LISTA = 1000; // mesmo corte do Supabase
@@ -41,7 +41,7 @@ async function catalogo() {
 // ---------------------------------------------------------------- utilidades HTTP
 class Erro extends Error { constructor(status, message, code = "P0001") { super(message); this.status = status; this.code = code; } }
 const json = (res, status, body, extra = {}) => {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra });
+  res.writeHead(status, { ...SEGURANCA, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra });
   res.end(JSON.stringify(body));
 };
 async function corpo(req, max = 1_000_000) {
@@ -49,11 +49,10 @@ async function corpo(req, max = 1_000_000) {
   for await (const p of req) { n += p.length; if (n > max) throw new Erro(413, "Arquivo ou dados grandes demais."); partes.push(p); }
   return Buffer.concat(partes);
 }
-async function corpoJson(req) {
+async function corpoJson(req, max) {
   if (!/^application\/json/i.test(req.headers["content-type"] ?? "")) throw new Erro(415, "Requisição inválida.");
-  try { return JSON.parse((await corpo(req)).toString("utf8") || "{}"); } catch { throw new Erro(400, "Requisição inválida."); }
+  try { return JSON.parse((await corpo(req, max)).toString("utf8") || "{}"); } catch { throw new Erro(400, "Requisição inválida."); }
 }
-const ipDe = (req) => String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim() || req.socket.remoteAddress || "";
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const hmac = (s) => createHmac("sha256", SEGREDO).update(s).digest("base64url");
 const cookies = (req) => Object.fromEntries(String(req.headers.cookie ?? "").split(";").map((c) => c.trim().split("=")).filter((p) => p[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join("="))]));
@@ -64,7 +63,7 @@ const setCookie = (token, maxAge) => `${COOKIE}=${token}; Path=/; HttpOnly; Same
 function conferirOrigem(req) {
   if (req.method === "GET" || req.method === "HEAD") return;
   const o = req.headers.origin;
-  if (!APP_URL || !o) return; // sem APP_URL (teste local) ou navegador que não manda Origin em mesmo site
+  if (!o) { if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") throw new Erro(403, "Origem não permitida."); return; }
   if (o !== APP_URL) throw new Erro(403, "Origem não permitida.");
 }
 
@@ -218,6 +217,7 @@ async function enviarArquivo(req, userId, bucket, path) {
   if (b.allowed_mime_types?.length && !b.allowed_mime_types.some((m) => m === mime || (m.endsWith("/*") && mime.startsWith(m.slice(0, -1)))))
     throw new Erro(415, "Tipo de arquivo não permitido.");
   const dados = await corpo(req, Number(b.file_size_limit) || 20_000_000);
+  if (!bytesBatem(mime, dados)) throw new Erro(415, "O arquivo não é do tipo informado.");
   await comUsuario(userId, (c) => c.query(`insert into tecnica_storage.objects (bucket_id, name, owner_id, mime_type, tamanho, dados)
     values ($1, $2, $3, $4, $5, $6)`, [bucket, path, userId, mime, dados.length, dados]));
 }
@@ -357,6 +357,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const str = (v, max = 160) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const digitos = (v) => (typeof v === "string" ? v.replace(/\D/g, "") : "");
 const provisoria = () => String(randomInt(0, 1_000_000)).padStart(6, "0");
+const SEIS = /^\d{6}$/; // senha provisória: sempre 6 números (padrão EFCsys)
 const papel = (v) => { if (!ROLES.includes(v)) throw new Erro(400, "Perfil de acesso inválido."); return v; };
 
 async function usuarios(caller, b) {
@@ -380,7 +381,7 @@ async function usuarios(caller, b) {
       if (telefone && (telefone.length < 10 || telefone.length > 11)) throw new Erro(400, "Telefone inválido. Use (99) 99999-9999.");
       if (!podeGerir(role)) throw new Erro(403, "Somente o Administrador Master pode criar perfis administrativos.");
       if (role === "cliente" && !clienteId) throw new Erro(400, "Selecione o cliente vinculado a este acesso.");
-      if (senha && senha.length < 6) throw new Erro(400, "A senha provisória deve ter ao menos 6 caracteres.");
+      if (senha && !SEIS.test(senha)) throw new Erro(400, "A senha provisória tem 6 números.");
       if ((await c.query("select 1 from tecnica.profiles where username = $1", [username])).rowCount) throw new Erro(409, "Este nome de usuário já está em uso.");
       if (email && (await c.query("select 1 from tecnica_auth.users where lower(email) = $1", [email])).rowCount) throw new Erro(409, "Já existe um usuário com este e-mail.");
       const gerada = !senha;
@@ -423,7 +424,7 @@ async function usuarios(caller, b) {
       } else if (b.cliente_id !== undefined && alvo === "cliente") patch.cliente_id = str(b.cliente_id, 36) || null;
       if (b.nova_senha) {
         const ns = String(b.nova_senha);
-        if (ns.length < 6 || ns.length > 200) throw new Erro(400, "A nova senha deve ter ao menos 6 caracteres.");
+        if (!SEIS.test(ns)) throw new Erro(400, "A senha provisória tem 6 números.");
         await c.query(`update tecnica_auth.users set encrypted_password = tecnica_auth.hash_senha($2), trocar_senha = true, provisoria_ate = now() + interval '48 hours',
           provisoria_erros = 0, sessao_versao = sessao_versao + 1 where id = $1`, [userId, ns]);
       }
@@ -478,6 +479,7 @@ export async function api(req, res, path) {
     conferirOrigem(req);
     const m = req.method;
     if (path === "/api/auth/entrar" && m === "POST") return await entrar(req, res), true;
+    if (path === "/api/erro-tela" && m === "POST") return await erroTela(req, res), true;
     if (path === "/api/auth/sair" && m === "POST") {
       const t = cookies(req)[COOKIE];
       if (t) await pool.query("delete from tecnica_auth.sessoes where token_hash = $1", [sha(t)]);
@@ -564,5 +566,19 @@ export async function api(req, res, path) {
 }
 
 export async function bancoOk() {
-  try { await pool.query("select 1"); return true; } catch { return false; }
+  // prazo curto: o monitor de fora não pode ficar 10 s esperando
+  let t;
+  try { return await Promise.race([pool.query("select 1").then(() => true), new Promise((ok) => { t = setTimeout(() => ok(false), 3000); })]); }
+  catch { return false; } finally { clearTimeout(t); }
+}
+
+/** Erro que acontece na tela de alguém e ninguém vê: vem do avisarErros (src/lib/avisarErro.ts) e vai para o log. Sem sessão: o login também quebra. */
+export async function erroTela(req, res) {
+  const lim = await pool.query("select count(*)::int n from tecnica_auth.tentativas_ip where ip = $1 and criado_em > now() - interval '1 hour'", [`erro-tela:${ipDe(req)}`]);
+  if (lim.rows[0].n >= 30) return json(res, 429, { ok: false });
+  await pool.query("insert into tecnica_auth.tentativas_ip (ip) values ($1)", [`erro-tela:${ipDe(req)}`]);
+  const b = await corpoJson(req, 5_000);
+  const corta = (v, n) => String(v ?? "").slice(0, n);
+  log("erro", "tela", { versao: corta(b.versao, 20), mensagem: corta(b.mensagem, 300), onde: corta(b.onde, 1500), tela: corta(b.tela, 120) });
+  json(res, 200, { ok: true });
 }

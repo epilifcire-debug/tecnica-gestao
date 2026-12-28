@@ -5,7 +5,7 @@ import { tx } from "./db.mjs";
 export async function garantirMaster({ email, senha, usuario = "eric", nome = "Eric Filipe" } = {}) {
   email = String(email ?? "").trim().toLowerCase();
   if (!email || !senha) return "sem MASTER_EMAIL/MASTER_SENHA";
-  if (String(senha).length < 6) return "MASTER_SENHA precisa de 6+ caracteres";
+  if (!/^\d{6}$/.test(String(senha))) return "MASTER_SENHA precisa ser 6 números";
   return tx(async (c) => {
     await c.query("select pg_advisory_xact_lock(hashtext('tecnica:master'))");
     if ((await c.query("select 1 from tecnica.user_roles where role = 'admin_master'")).rowCount) return "já existe";

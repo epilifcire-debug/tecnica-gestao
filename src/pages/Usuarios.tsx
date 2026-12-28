@@ -107,9 +107,9 @@ function UserForm({ row, onClose, master, self }: { row: Row | null; onClose: ()
     { name: "cargo", label: "Cargo / função", hidden: (v) => v.role === "cliente" },
     { name: "role", label: "Perfil de acesso", type: "select", required: true, options: roleOpts, disabled: () => self, hint: self ? "Você não pode alterar o seu próprio perfil." : undefined },
     { name: "cliente_id", label: "Cliente vinculado", type: "ref", ref: { table: "clientes" }, required: true, hidden: (v) => v.role !== "cliente", hint: "O cliente verá somente as obras deste cadastro no Portal." },
-    { name: "senha_provisoria", label: "Senha provisória (opcional)", type: "password", hidden: () => !isNew, hint: "Deixe em branco para o sistema gerar uma de 6 números. A pessoa troca no primeiro acesso.",
-      validate: (v) => (v && String(v).length < 6 ? "Mínimo de 6 caracteres." : null) },
-    { name: "nova_senha", label: "Definir senha provisória (opcional)", type: "password", hidden: () => isNew, hint: "Mínimo 6 caracteres. A pessoa troca no próximo acesso.", validate: (v) => (v && String(v).length < 6 ? "Mínimo de 6 caracteres." : null) },
+    { name: "senha_provisoria", label: "Senha provisória (opcional)", type: "password", hidden: () => !isNew, hint: "6 números. Deixe em branco para o sistema gerar. A pessoa troca no primeiro acesso.",
+      validate: (v) => (v && !/^\d{6}$/.test(String(v)) ? "Use 6 números." : null) },
+    { name: "nova_senha", label: "Definir senha provisória (opcional)", type: "password", hidden: () => isNew, hint: "6 números. A pessoa troca no próximo acesso.", validate: (v) => (v && !/^\d{6}$/.test(String(v)) ? "Use 6 números." : null) },
     { name: "ativo", label: "Usuário ativo", type: "switch", hidden: () => !isNew },
   ];
   const [v, setV] = useState<Row>({});

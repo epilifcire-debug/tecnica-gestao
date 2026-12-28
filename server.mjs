@@ -1,8 +1,10 @@
-// Servidor de produção (Shard Cloud): entrega o build do Vite (dist/) e a API do banco (server/api.mjs).
+// Servidor de produção (Shard Cloud): entrega o build do Vite (dist/, que vai pronto no repositório) e a API do banco (server/api.mjs).
+// A Shard só liga este arquivo (`node server.mjs`): nada de npm ci nem build na subida, por isso cabe em 512 MB.
 // - /api/* fala com o Postgres da Shard (DATABASE_URL), com as policies do banco valendo por usuário
 // - /health para monitoramento (confere o banco)
 // - SPA: rotas desconhecidas caem no index.html
 import { createServer } from "node:http";
+import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,15 +19,20 @@ const TYPES = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon",
   ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain; charset=utf-8",
 };
-const SEC = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Frame-Options": "SAMEORIGIN" };
+import { SEGURANCA as SEC, encerrarComCalma, exigirEnv } from "./server/http.mjs";
+exigirEnv(["DATABASE_URL", "APP_URL", "APP_SECRET"]);
+if (!existsSync(join(ROOT, "index.html"))) throw new Error("Falta o dist/: rode `npm run build` e commite a pasta dist junto com o código.");
 
-import { api, bancoOk } from "./server/api.mjs";
-import { migrar } from "./server/db.mjs";
+const { api, bancoOk } = await import("./server/api.mjs");
+const { migrar, pool } = await import("./server/db.mjs");
 
 await migrar(); // aplica db/*.sql que ainda não rodaram (com trava)
 import { garantirMaster } from "./server/master.mjs";
 console.log(`[tecnica] Admin Master: ${await garantirMaster({ email: process.env.MASTER_EMAIL, senha: process.env.MASTER_SENHA })}`);
-const VERSAO = JSON.stringify({ version: JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8")).version });
+const VERSAO_APP = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8")).version;
+const VERSAO_DIST = (await readFile(join(ROOT, "versao.txt"), "utf8").catch(() => "?")).trim();
+if (VERSAO_DIST !== VERSAO_APP) console.error(`[tecnica] AVISO: o dist/ é da v${VERSAO_DIST} e o package.json é da v${VERSAO_APP}. Rode npm run build e commite o dist.`);
+const VERSAO = JSON.stringify({ version: VERSAO_APP });
 // não entrega mais nada do Supabase: um PWA antigo no celular cai na tela de configuração e não grava mais lá
 const CONFIG = `window.__ENV__ = ${JSON.stringify({ BACKEND: "shard" })};\n`;
 
@@ -39,7 +46,7 @@ async function send(res, file, path) {
   res.end(body);
 }
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   try {
     let path;
     try { path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname); }
@@ -59,4 +66,5 @@ createServer(async (req, res) => {
     console.error("[tecnica] erro:", e);
     if (!res.headersSent) res.writeHead(500).end("Erro interno");
   }
-}).listen(PORT, HOST, () => console.log(`[tecnica] app no ar em http://${HOST}:${PORT}`));
+}).listen(PORT, HOST, () => console.log(`[tecnica] app v${VERSAO_APP} no ar em http://${HOST}:${PORT}`));
+encerrarComCalma(server, pool);

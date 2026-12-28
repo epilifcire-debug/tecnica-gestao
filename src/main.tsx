@@ -6,6 +6,9 @@ import { Toaster } from "sonner";
 import "./index.css";
 import { loadApi } from "./data/api";
 import { CONFIG_OK, IS_DEMO } from "./lib/env";
+import { avisarErros } from "./lib/avisarErro";
+
+avisarErros();
 
 // Preview (demo) usa HashRouter: funciona em qualquer hospedagem estática sem rewrite.
 const Router = IS_DEMO ? HashRouter : BrowserRouter;

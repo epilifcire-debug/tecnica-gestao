@@ -1,3 +1,4 @@
+import { avisarErro } from "@/lib/avisarErro";
 import { Component, type ReactNode } from "react";
 import { ErrorScreen } from "./ErrorScreen";
 
@@ -5,7 +6,7 @@ import { ErrorScreen } from "./ErrorScreen";
 export class ErrorBoundary extends Component<{ children: ReactNode }, { erro: Error | null }> {
   state = { erro: null as Error | null };
   static getDerivedStateFromError(erro: Error) { return { erro }; }
-  componentDidCatch(erro: Error) { console.error("[tecnica] erro na tela:", erro); }
+  componentDidCatch(erro: Error) { console.error("[tecnica] erro na tela:", erro); avisarErro(erro); }
   render() {
     const e = this.state.erro;
     if (!e) return this.props.children;

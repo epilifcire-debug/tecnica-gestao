@@ -2,7 +2,7 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Técnica Engenharia — Gestão de Obras</title>
     <meta name="description" content="Plataforma de gestão de obras, RDO, orçamentos, laudos e vistorias da Técnica Engenharia." />
     <meta name="author" content="Técnica Engenharia" />
@@ -57,8 +57,8 @@
     </div>
     <div id="root"></div>
     <noscript>Ative o JavaScript para usar o sistema Técnica Engenharia.</noscript>
-    <!-- config de runtime: query única evita versão em cache (navegador/CDN) -->
-    <script>document.write('<script src="%BASE_URL%config.js?t=' + Date.now() + '"><\/script>');</script>
+    <!-- config de runtime: o servidor entrega /config.js com no-store, e o service worker nunca guarda ele -->
+    <script src="%BASE_URL%config.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

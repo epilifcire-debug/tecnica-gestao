@@ -17,11 +17,8 @@ const slug = (s: string) => {
     .filter((w) => w && !["da", "de", "do", "das", "dos", "e", "ltda", "sa", "me", "eireli"].includes(w));
   return (p.length > 1 ? `${p[0]}.${p[p.length - 1]}` : p[0] ?? "cliente").slice(0, 30);
 };
-const senhaAleatoria = () => {
-  const a = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-  const r = crypto.getRandomValues(new Uint32Array(10));
-  return Array.from(r, (n) => a[n % a.length]).join("") + "7";
-};
+// senha provisória: sempre 6 números (padrão EFCsys); a pessoa troca no primeiro acesso
+const senhaAleatoria = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
 
 /**
  * Acesso do cliente ao Portal: cria o login (perfil "cliente") vinculado ao cadastro do cliente desta obra.
@@ -66,7 +63,7 @@ export function AcessoClienteModal({ open, onClose, obra }: { open: boolean; onC
     if (!/^[a-z0-9._-]{3,30}$/.test(username)) e.username = "Use 3 a 30 letras minúsculas, números, ponto, hífen ou _.";
     if (email && !validEmail(email)) e.email = "E-mail inválido.";
     if (tel && ![10, 11].includes(digits(tel).length)) e.tel = "Telefone inválido.";
-    if (senha.length < 8) e.senha = "Mínimo de 8 caracteres.";
+    if (!/^\d{6}$/.test(senha)) e.senha = "Use 6 números.";
     setErr(e);
     if (Object.keys(e).length) return;
     setBusy(true);
@@ -127,7 +124,7 @@ export function AcessoClienteModal({ open, onClose, obra }: { open: boolean; onC
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Nome de quem vai acessar" required error={err.nome} htmlFor="ac-n" className="sm:col-span-2"><Input id="ac-n" value={nome} invalid={!!err.nome} onChange={(e) => setNome(e.target.value)} /></Field>
           <Field label="Usuário (login)" required error={err.username} htmlFor="ac-u"><Input id="ac-u" autoCapitalize="none" value={username} invalid={!!err.username} onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, ""))} /></Field>
-          <Field label="Senha provisória" required error={err.senha} htmlFor="ac-s" hint="Gerada automaticamente; pode trocar."><PasswordInput id="ac-s" value={senha} invalid={!!err.senha} onChange={(e) => setSenha(e.target.value)} /></Field>
+          <Field label="Senha provisória" required error={err.senha} htmlFor="ac-s" hint="6 números, gerados sozinhos; pode trocar."><PasswordInput id="ac-s" inputMode="numeric" maxLength={6} value={senha} invalid={!!err.senha} onChange={(e) => setSenha(e.target.value)} /></Field>
           <Field label="E-mail (opcional)" error={err.email} htmlFor="ac-e"><Input id="ac-e" type="email" value={email} invalid={!!err.email} onChange={(e) => setEmail(e.target.value)} /></Field>
           <Field label="WhatsApp (opcional)" error={err.tel} htmlFor="ac-t" hint="Para enviar os dados de acesso."><Input id="ac-t" type="tel" value={tel} invalid={!!err.tel} onChange={(e) => setTel(maskPhone(e.target.value))} placeholder="(99) 99999-9999" /></Field>
         </div>

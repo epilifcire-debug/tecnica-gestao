@@ -1,0 +1,28 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm run preparar
+      - run: npm run typecheck
+      - run: npm run test:servidor
+      - run: npm run test:oc
+      - run: npm run test:comprovante
+      # A Shard não monta o app: ela usa o dist/ que está no repositório. Ele tem que ser o build deste código.
+      - run: npm run build
+      - name: dist/ em dia com o código
+        run: |
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            git status --short -- dist | head -20
+            echo "::error::O dist/ commitado não é o build deste código. Rode 'npm run build' e commite o dist."
+            exit 1
+          fi

@@ -10,6 +10,8 @@ export default defineConfig(({ mode }) => ({
   resolve: { alias: { "@": path.resolve(__dirname, "src") } },
   plugins: [
     react(),
+    // dist/versao.txt: o server.mjs confere na subida se o dist commitado é da mesma versão do package.json
+    { name: "versao-dist", generateBundle() { this.emitFile({ type: "asset", fileName: "versao.txt", source: pkg.version + "\n" }); } },
     VitePWA({
       registerType: "prompt",
       injectRegister: false,
@@ -39,7 +41,7 @@ export default defineConfig(({ mode }) => ({
         ],
       },
       workbox: {
-        // Só assets versionados vão para o cache. Dados (Supabase) sempre da rede.
+        // Só assets versionados vão para o cache. Dados (/api) sempre da rede.
         globPatterns: ["**/*.{js,css,html,woff2,png,svg}"],
         globIgnores: ["config.js"], // config de runtime nunca vai para o cache
         navigateFallback: "/index.html",

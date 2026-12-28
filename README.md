@@ -1,64 +1,52 @@
-# Técnica Engenharia — Gestão de Obras · v2 (fora do Lovable)
+# Técnica Engenharia — Gestão de Obras
 
-Sistema de gestão de obras: obras, cronograma, RDO com PDF, fotos, tarefas, orçamentos (PDF/WhatsApp/e-mail/aprovação), contratos, financeiro (entradas, despesas, contas a receber/pagar, parcelas), vistorias, laudos, materiais/estoque, fornecedores, equipe, agenda, documentos, relatórios (CSV), usuários e Portal do Cliente.
+Sistema de gestão de obras: obras, cronograma, RDO com PDF, fotos, tarefas, orçamentos (PDF/WhatsApp/e-mail/aprovação), contratos, ordens de compra, financeiro, vistorias, laudos, materiais, fornecedores, equipe, agenda, documentos, relatórios, usuários e Portal do Cliente.
 
-**Login:** nome de usuário **ou** e-mail. E-mail é opcional no cadastro; quem não tem e-mail recebe senha provisória do administrador.
+**Login:** nome de usuário **ou** e-mail (e-mail opcional). Senha provisória sempre com 6 números; recuperar senha por código de 6 números pelo WhatsApp (bot da Técnica).
 
-Stack: React 18 + Vite + TypeScript + Tailwind · Supabase (Postgres, Auth, RLS, Storage, Edge Functions, Realtime) · PWA instalável · padrão EFCsys (skills `efcsys-standard`, `supabase`, `ui-ux`, `pwa`, `security`, `testing`).
+Stack: React 18 + Vite + TypeScript + Tailwind (PWA) · servidor Node (`server.mjs` + `server/`) · Postgres da Shard (schemas `tecnica*`, policies por usuário) · padrão EFCsys.
 
 ## Estrutura
 ```
-supabase/
-  migrations/   7 migrations — schema, RLS, RPC, triggers, storage, auditoria
-  functions/admin-users/   Edge Function de gestão de usuários (service role só aqui)
-  tests/        stub + 37 testes de permissão (rodam em Postgres local)
-src/
-  auth/         sessão, guards de rota, matriz de permissões
-  data/         camada de dados (Supabase) + modo demonstração isolado
-  components/   design system (UI, CRUD genérico, layout, ColorBends)
-  pages/        telas (Dashboard, Obras, RDO, Orçamentos, Financeiro, Portal…)
-docs/           arquitetura, permissões, rotas
+server.mjs        entrega o dist/, /api, /health, /version.json
+server/           api.mjs (rotas), db.mjs (conexão e migrações), http.mjs (subida, IP, cabeçalhos, encerramento), master.mjs
+db/*.sql          migrações aplicadas sozinhas na subida (db/origem/ guarda o SQL de origem do Supabase, não roda)
+src/              telas, componentes, dados (shardApi) e modo demonstração
+dist/             o app de tela JÁ MONTADO (vai no repositório, ver abaixo)
+scripts/          papeis-admin.mjs (uma vez, admin do banco), criar-master.mjs, gerar-schema.mjs
+tests/            api.test.mjs (banco descartável), servidor.test.mjs
+docs/             arquitetura e projeto do banco na Shard
 ```
 
-## Passo a passo — Supabase (você executa)
-1. Crie um projeto novo em supabase.com (região São Paulo).
-2. **SQL Editor** → rode, na ordem, os 7 arquivos de `supabase/migrations/`.
-   (ou, com o CLI: `supabase link --project-ref SEU_REF` e `supabase db push`)
-3. **Authentication → Sign In / Providers**: desative *Allow new users to sign up* (contas só pelo admin) e desative *Confirm email* (ninguém precisa confirmar e-mail).
-4. **Authentication → URL Configuration**: Site URL = endereço do app; Redirect URLs = `https://SEU-DOMINIO/nova-senha`.
-5. **Authentication → Users → Add user** (marque *Auto Confirm User*): crie o usuário do Eric. O **primeiro usuário vira Administrador Master** automaticamente. Depois rode `supabase/sql/01_eric_admin_master.sql` (troque `SEU_EMAIL`) para o login `eric` funcionar — o mesmo arquivo promove o Eric a Master se alguém tiver sido criado antes.
-6. Edge Function: `supabase functions deploy admin-users` e defina os secrets:
-   `supabase secrets set APP_URL=https://SEU-DOMINIO ALLOWED_ORIGINS=https://SEU-DOMINIO`
-   (`SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` já existem nas functions.)
-7. Desenvolvimento local: copie `.env.example` → `.env` com a URL e a **anon key** (nunca a service role).
+## Publicar na Shard (512 MB)
+A Shard **não monta o app**: ela só roda `npm i` (que, pelo `.npmrc`, instala só o `pg`) e `node server.mjs`. Montar o app (Vite) passa de 500 MB; rodar o servidor usa uns 70 MB.
 
-## Rodar / publicar
+Por isso, a cada mudança em `src/`, `index.html`, `public/` ou na versão:
 ```bash
-npm install
-npm run dev          # desenvolvimento
-npm run build        # produção (dist/) — PWA com service worker
-npm run build:demo   # preview com dados fictícios (dist-demo/), sem Supabase
+npm run preparar     # uma vez: instala também as ferramentas de build
+npm run build        # gera o dist/ (e dist/versao.txt)
+git add -A && git commit && git push   # o dist/ vai junto
 ```
-Shard Cloud (plano: 1 GB) — o arquivo **`.shardcloud`** já define tudo: Node, 1024 MB, subdomínio `tecnicagestao` e o comando de início (`npm ci` → `npm run build` → `node server.mjs`). O `server.mjs` entrega o app, gera o `/config.js` e responde `/health`.
+- O CI (`.github/workflows/ci.yml`) monta de novo e falha se o `dist/` commitado não for o build do código.
+- Na subida, o servidor avisa no log se o `dist/versao.txt` for de outra versão que o `package.json`.
 
-Alternativa com Docker (Dockerfile + Nginx):
-- Variáveis da Aplicação: arquivo **`.env.shardcloud`** (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `PORT`). São lidas na **inicialização** do container: trocar uma variável exige só reiniciar, não rebuild.
-- Secrets da Edge Function: arquivo **`.env.supabase-functions`** (`APP_URL`, `ALLOWED_ORIGINS`).
-- Health check: `GET /health` → `ok`.
+Painel da Shard: comando de início `node server.mjs`, memória 512 MB, variáveis do `.env.example`.
+
+## Rodar no computador
 ```bash
-docker build -t tecnica-gestao .
-docker run -p 8080:80 -e SUPABASE_URL=... -e SUPABASE_ANON_KEY=... tecnica-gestao
+npm run preparar
+npm run dev          # tela com Vite
+APP_PORT=8088 DATABASE_URL=... APP_URL=http://localhost:8088 APP_SECRET=... node server.mjs
+npm run build:demo   # prévia com dados fictícios (dist-demo/), sem banco
 ```
 
-## Testar as permissões do banco (opcional)
-Num Postgres 15+ descartável:
+## Testes
 ```bash
-psql -d teste -f supabase/tests/00_stub_supabase.sql
-for f in supabase/migrations/*.sql; do psql -d teste -f "$f"; done
-psql -d teste -f supabase/tests/01_rls_teste.sql   # 44 verificações → "TODOS OS TESTES PASSARAM"
+npm run typecheck && npm run test:servidor && npm run test:oc && npm run test:comprovante
+node tests/api.test.mjs http://localhost:8088   # só contra banco DESCARTÁVEL (Postgres local)
 ```
-
-Desenvolvido por EFCsys • Todos os direitos reservados.
 
 ## Abertura
 Depois do login e ao abrir já logado ou atualizar a página, as três barras da logo sobem, o capacete cai em cima e se abre no painel. O desenho mora no `index.html` (`#abertura`) e o movimento em `src/lib/capacete.ts`. Página nova dentro do painel já avisa que apareceu pelo `RequireModule`; tela fora dele usa `<PainelNaTela anima={false} />`.
+
+Desenvolvido por EFCsys • Todos os direitos reservados.

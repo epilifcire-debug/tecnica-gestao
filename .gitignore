@@ -1,8 +1,10 @@
 node_modules
-dist
+# dist/ vai no repositório de propósito: a Shard só liga o servidor, sem montar o app (cabe em 512 MB).
+# Depois de mexer em src/, rode `npm run build` e commite o dist/ junto. O CI confere.
 dist-demo
 .env
 .env.local
 .env.*.local
 supabase/.temp
 *.log
+tsconfig.tsbuildinfo

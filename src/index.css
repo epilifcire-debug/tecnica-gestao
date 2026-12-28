@@ -27,7 +27,8 @@
 }
 
 @layer base {
-  html { -webkit-tap-highlight-color: transparent; }
+  html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+  button, a, [role="button"] { touch-action: manipulation; }
   body {
     font-feature-settings: "cv11", "ss01";
     background:
@@ -49,7 +50,7 @@
   .card-pad { @apply p-4 sm:p-5; }
   .eyebrow { @apply text-[11px] font-semibold uppercase tracking-[0.22em] text-pearl; }
   .input {
-    @apply h-11 w-full rounded-xl border border-line bg-bg/60 px-3.5 text-[15px] text-ink placeholder:text-muted/60
+    @apply h-11 w-full rounded-xl border border-line bg-bg/60 px-3.5 text-base text-ink placeholder:text-muted/60
            transition focus:border-pearl/70 focus:outline-none focus:ring-2 focus:ring-pearl/20 disabled:opacity-60;
   }
   .input-error { @apply border-bad/70 focus:border-bad focus:ring-bad/20; }
@@ -68,3 +69,6 @@
 .sk-delay { animation: sk-aparece .2s ease-out .15s both; }
 @keyframes sk-aparece { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .sk-delay { animation: none; } }
+
+/* Base de celular (EFCsys): campo com menos de 16px faz o iPhone dar zoom ao tocar */
+@media (pointer: coarse) { input, textarea, select { font-size: 16px !important; } }
