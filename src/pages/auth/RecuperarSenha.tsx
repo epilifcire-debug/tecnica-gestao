@@ -62,6 +62,13 @@ export function RecuperarSenha({ loginInicial = "", onVoltar, onEntrar }: { logi
             </Field>
             <Button type="submit" size="lg" className="w-full" loading={busy}>Enviar código</Button>
           </form>
+          {/* conta criada ou senha redefinida pelo administrador: o código já chegou pelo WhatsApp */}
+          <div className="mt-5 flex justify-center">
+            <button type="button" className="text-sm text-pearl-soft hover:underline" onClick={() => {
+              if (login.trim().length < 3) { setErr("Informe seu usuário ou e-mail."); return; }
+              setErr(null); setCodigo(""); setEstado("digitando"); setPasso("codigo");
+            }}>Já tenho um código</button>
+          </div>
         </>
       )}
       {passo === "codigo" && (

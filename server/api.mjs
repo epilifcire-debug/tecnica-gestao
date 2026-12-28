@@ -271,27 +271,65 @@ async function usuarioPorLogin(login) {
     where case when position('@' in $1) > 0 then lower(u.email) = $1 else p.username = $1 end limit 1`, [l]);
   return rows[0] ?? null;
 }
-async function enviarCodigo(u, codigo) {
+const textoCodigo = (codigo) => `Técnica Engenharia\nSeu código é *${codigo}*\nVale 10 minutos. Não passe para ninguém.\nSe não foi você que pediu, ignore esta mensagem.`;
+// conta criada ou senha redefinida pelo administrador: o código vai sozinho e a senha provisória fica secreta (skill recuperar-senha)
+const textoConta = (codigo, usuario, nova) => `Técnica Engenharia\n${nova ? "Sua conta no app da Técnica foi criada." : "O administrador pediu uma senha nova para a sua conta no app da Técnica."}\nUsuário: *${usuario}*\n\nPara criar a sua senha, abra ${APP_URL}/esqueci-senha?u=${encodeURIComponent(usuario)}, toque em *Já tenho um código* e digite *${codigo}*.\nO código vale 10 minutos. Se vencer, peça outro na mesma tela.\nNão passe o código para ninguém.`;
+const MOTIVOS = { whatsapp_desconectado: "o WhatsApp do bot da Técnica está desconectado", numero_sem_whatsapp: "esse número não tem WhatsApp", sem_confirmacao: "o bot da Técnica não confirmou o envio a tempo", fila: "o bot da Técnica não está disponível" };
+const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+/** Manda o texto pelo bot da Técnica. esperar: aguarda até ~15 s o bot confirmar (fila no banco). Devolve { ok, motivo }. Nunca registra o código no log. */
+async function enviarCodigo(u, texto, { esperar = false } = {}) {
   const url = env("BOT_URL").replace(/\/+$/, ""), token = env("BOT_INTEGRACAO_TOKEN");
-  const texto = `Técnica Engenharia\nSeu código é *${codigo}*\nVale 10 minutos. Não passe para ninguém.\nSe não foi você que pediu, ignore esta mensagem.`;
-  if (!u.telefone) { console.warn("[tecnica] código de senha não enviado: conta sem WhatsApp."); return; }
+  if (!u.telefone) return { ok: false, motivo: "sem_whatsapp" };
+  const chave = `codigo-senha:${u.id}:${Date.now()}`;
   if (!url) {
     // Bot do Técnica (repo tecnica-bot) sem página web: o código entra direto na fila dele, no mesmo banco.
     try {
-      await pool.query(`insert into ${BOT_SCHEMA}.saida (telefone, texto, chave, origem) values ($1, $2, $3, 'tecnica')`,
-        [u.telefone, texto, `codigo-senha:${u.id}:${Date.now()}`]);
-    } catch (e) { console.warn("[tecnica] código de senha não enviado: fila do bot indisponível.", e.code || e.message); }
-    return;
+      await pool.query(`insert into ${BOT_SCHEMA}.saida (telefone, texto, chave, origem) values ($1, $2, $3, 'tecnica')`, [u.telefone, texto, chave]);
+    } catch (e) { log("erro", "codigo_senha", { motivo: "fila", codigo_pg: e.code }); return { ok: false, motivo: "fila" }; }
+    if (!esperar) return { ok: true };
+    for (let i = 0; i < 15; i++) {
+      await dorme(1000);
+      const r = await pool.query(`select status, erro from ${BOT_SCHEMA}.saida where chave = $1`, [chave]).catch(() => null);
+      const k = r?.rows[0];
+      if (!k) return { ok: false, motivo: "sem_confirmacao" }; // bot antigo: sem permissão de leitura
+      if (k.status === "enviado") return { ok: true };
+      if (k.status === "falhou" || k.erro === "whatsapp_desconectado") return { ok: false, motivo: MOTIVOS[k.erro] ? k.erro : "sem_confirmacao" };
+    }
+    return { ok: false, motivo: "sem_confirmacao" };
   }
-  if (!token) { console.warn("[tecnica] código de senha não enviado: falta BOT_INTEGRACAO_TOKEN."); return; }
+  if (!token) { log("erro", "codigo_senha", { motivo: "falta BOT_INTEGRACAO_TOKEN" }); return { ok: false, motivo: "fila" }; }
   try {
     const r = await fetch(`${url}/api/enviar`, {
       method: "POST", signal: AbortSignal.timeout(10_000),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ telefone: u.telefone, chave: `codigo-senha:${u.id}:${Date.now()}`, texto }),
+      body: JSON.stringify({ telefone: u.telefone, chave, texto }),
     });
-    if (!r.ok) console.warn(`[tecnica] bot recusou o código de senha (HTTP ${r.status}).`);
-  } catch (e) { console.warn("[tecnica] bot fora do ar para o código de senha:", e.message); }
+    if (!r.ok) { log("erro", "codigo_senha", { motivo: `HTTP ${r.status}` }); return { ok: false, motivo: "fila" }; }
+    return { ok: true };
+  } catch (e) { log("erro", "codigo_senha", { motivo: e.message }); return { ok: false, motivo: "fila" }; }
+}
+
+/** Gera um código novo (só o último vale), guarda só o hash e devolve o código para o envio. */
+async function novoCodigo(userId) {
+  const codigo = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  await tx(async (c) => {
+    await c.query("update tecnica_auth.codigos_senha set usado = true where user_id = $1 and not usado", [userId]);
+    const r = await c.query("insert into tecnica_auth.codigos_senha (user_id, codigo_hash, expira_em) values ($1, '', now() + interval '10 minutes') returning id", [userId]);
+    await c.query("update tecnica_auth.codigos_senha set codigo_hash = $2 where id = $1", [r.rows[0].id, hashCodigo(r.rows[0].id, codigo)]);
+  });
+  return codigo;
+}
+
+/** Depois de criar a conta ou redefinir a senha: com WhatsApp, manda o código e esconde a provisória; se não chegar, a provisória aparece com o motivo. */
+async function codigoParaConta(r) {
+  const envio = r.__envio;
+  delete r.__envio;
+  if (!envio?.telefone || !r.senha_provisoria) return r;
+  const codigo = await novoCodigo(envio.id);
+  const e = await enviarCodigo(envio, textoConta(codigo, envio.username, envio.nova), { esperar: true });
+  if (e.ok) { const { senha_provisoria, ...resto } = r; return { ...resto, codigo_whatsapp: true }; }
+  return { ...r, motivo_whatsapp: MOTIVOS[e.motivo] ?? MOTIVOS.sem_confirmacao };
 }
 async function pedirCodigo(req, res) {
   const b = await corpoJson(req);
@@ -302,15 +340,7 @@ async function pedirCodigo(req, res) {
   const u = await usuarioPorLogin(b.login);
   if (u && u.ativo && !u.banido) {
     const n = await pool.query("select count(*)::int n from tecnica_auth.codigos_senha where user_id = $1 and created_at > now() - interval '1 hour'", [u.id]);
-    if (n.rows[0].n < 3) {
-      const codigo = String(randomInt(0, 1_000_000)).padStart(6, "0");
-      await tx(async (c) => {
-        await c.query("update tecnica_auth.codigos_senha set usado = true where user_id = $1 and not usado", [u.id]); // só o último vale
-        const r = await c.query("insert into tecnica_auth.codigos_senha (user_id, codigo_hash, expira_em) values ($1, '', now() + interval '10 minutes') returning id", [u.id]);
-        await c.query("update tecnica_auth.codigos_senha set codigo_hash = $2 where id = $1", [r.rows[0].id, hashCodigo(r.rows[0].id, codigo)]);
-      });
-      await enviarCodigo(u, codigo); // fora da transação
-    }
+    if (n.rows[0].n < 3) await enviarCodigo(u, textoCodigo(await novoCodigo(u.id))); // fora da transação
   }
   json(res, 200, { ok: true }); // resposta igual, exista ou não a conta
 }
@@ -394,7 +424,8 @@ async function usuarios(caller, b) {
         on conflict (user_id) do update set role = excluded.role, updated_by = excluded.updated_by`, [id, role, caller.id]);
       await c.query("update tecnica.profiles set nome = $2, username = $3, telefone = $4, cargo = $5, cliente_id = $6, ativo = $7 where id = $1",
         [id, nome, username, telefone || null, cargo, clienteId, b.ativo !== false]);
-      return { ok: true, user_id: id, ...(gerada ? { senha_provisoria: senha } : {}) };
+      // senha gerada pelo sistema + WhatsApp: o código vai pelo bot depois do commit (codigoParaConta)
+      return { ok: true, user_id: id, ...(gerada ? { senha_provisoria: senha, __envio: b.ativo !== false && { id, telefone: telefone || null, username, nova: true } } : {}) };
     }
 
     const userId = str(b.user_id, 36);
@@ -445,7 +476,8 @@ async function usuarios(caller, b) {
       await c.query(`update tecnica_auth.users set encrypted_password = tecnica_auth.hash_senha($2), trocar_senha = true, provisoria_ate = now() + interval '48 hours',
         provisoria_erros = 0, sessao_versao = sessao_versao + 1 where id = $1`, [userId, senha]);
       await c.query("delete from tecnica_auth.sessoes where user_id = $1", [userId]);
-      return { ok: true, senha_provisoria: senha };
+      const p = (await c.query("select telefone, username, ativo from tecnica.profiles where id = $1", [userId])).rows[0];
+      return { ok: true, senha_provisoria: senha, __envio: p?.ativo && { id: userId, telefone: p.telefone || null, username: p.username, nova: false } };
     }
     throw new Erro(400, "Ação inválida.");
   });
@@ -529,7 +561,7 @@ export async function api(req, res, path) {
     }
     if (path === "/api/usuarios" && m === "POST") {
       const s = await exigirSessao(req);
-      return json(res, 200, await usuarios(s, await corpoJson(req))), true;
+      return json(res, 200, await codigoParaConta(await usuarios(s, await corpoJson(req)))), true;
     }
     if (path === "/api/arquivos/assinar" && m === "POST") {
       const s = await exigirSessao(req);

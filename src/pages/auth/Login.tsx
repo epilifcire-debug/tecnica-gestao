@@ -31,7 +31,7 @@ export default function Login({ inicial = "entrar" }: { inicial?: "entrar" | "re
   const { signIn, status } = useAuth();
   const nav = useNavigate();
   const loc = useLocation() as { state?: { from?: string; status?: string } };
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => new URLSearchParams(window.location.search).get("u")?.slice(0, 254) ?? ""); // link do WhatsApp: ?u=usuario
   const [senha, setSenha] = useState("");
   const [errors, setErrors] = useState<{ email?: string; senha?: string }>({});
   const [erro, setErro] = useState<string | null>(() => statusMsg(status) ?? statusMsg(loc.state?.status));

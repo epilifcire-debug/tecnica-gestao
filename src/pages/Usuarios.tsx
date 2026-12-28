@@ -19,6 +19,15 @@ import { digits } from "@/lib/format";
 
 const ADMIN_ROLES: Role[] = ["admin_master", "administrador"];
 
+/** Depois de criar ou redefinir: com WhatsApp o código foi pelo bot e a provisória fica secreta; senão, mostra a provisória (e o motivo). */
+function avisoSenha(r: Row, nome: string, nova: boolean) {
+  const inicio = nova ? "Usuário cadastrado." : "Senha redefinida.";
+  if (r.codigo_whatsapp) return toast.success(`${inicio} O código para ${nome} criar a senha foi para o WhatsApp da conta, pelo bot da Técnica.`, { duration: 15_000 });
+  if (!r.senha_provisoria) return toast.success(inicio);
+  const porque = r.motivo_whatsapp ? ` O código não foi pelo WhatsApp porque ${r.motivo_whatsapp}.` : "";
+  toast.success(`${inicio}${porque} Senha provisória de ${nome}: ${r.senha_provisoria}. Vale 48 horas; repasse para a pessoa.`, { duration: 120_000 });
+}
+
 export default function Usuarios() {
   const { role: myRole, userId } = useAuth();
   const master = myRole === "admin_master";
@@ -47,10 +56,10 @@ export default function Usuarios() {
     catch (e) { toast.error(friendlyError(e)); }
   };
   const reset = async (u: Row) => {
-    if (!(await confirm({ title: "Gerar senha provisória?", text: `${u.nome} sai do sistema e passa a entrar com uma senha provisória de 6 números, válida por 48 horas. No primeiro acesso, cria a senha nova.`, confirm: "Gerar" }))) return;
+    if (!(await confirm({ title: "Gerar senha provisória?", text: `${u.nome} sai do sistema. Se tiver WhatsApp cadastrado, recebe pelo bot da Técnica um código para criar a senha nova; senão, você recebe uma senha provisória de 6 números, válida por 48 horas.`, confirm: "Gerar" }))) return;
     try {
       const r = await api().invoke<Row>("admin-users", { action: "reset_password", user_id: u.id });
-      toast.success(`Senha provisória de ${u.nome}: ${r.senha_provisoria}. Vale 48 horas; repasse para a pessoa.`, { duration: 120_000 });
+      avisoSenha(r, u.nome, false);
     } catch (e) { toast.error(friendlyError(e)); }
   };
 
@@ -127,8 +136,7 @@ function UserForm({ row, onClose, master, self }: { row: Row | null; onClose: ()
       const body = { nome: String(v.nome).trim(), username: String(v.username).trim().toLowerCase(), telefone: digits(String(v.telefone ?? "")), cargo: v.cargo || null, role: v.role, cliente_id: v.role === "cliente" ? v.cliente_id : null };
       if (isNew) {
         const r = await api().invoke<Row>("admin-users", { action: "create", ...body, email: v.email ? String(v.email).trim().toLowerCase() : undefined, senha_provisoria: v.senha_provisoria || undefined, ativo: !!v.ativo });
-        if (r.senha_provisoria) toast.success(`Usuário cadastrado. Senha provisória: ${r.senha_provisoria}. Vale 48 horas; repasse para a pessoa.`, { duration: 120_000 });
-        else toast.success("Usuário cadastrado com sucesso.");
+        avisoSenha(r, String(v.nome).trim(), true);
       } else {
         await api().invoke("admin-users", { action: "update", user_id: row!.id, ...body, ...(v.nova_senha ? { nova_senha: v.nova_senha } : {}), ...(self ? { role: undefined } : {}) });
         toast.success("Usuário atualizado.");
