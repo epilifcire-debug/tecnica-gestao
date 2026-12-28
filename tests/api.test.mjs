@@ -57,6 +57,13 @@ r = await req("m", "/api/rpc/dashboard_resumo", { json: { args: { p_inicio: "202
 ok(r.body.data?.recebido === 500, "dashboard_resumo do master soma o recebido");
 r = await req("c", "/api/rpc/dashboard_resumo", { json: { args: { p_inicio: "2026-12-01", p_fim: "2026-12-31" } } });
 ok(Number(r.body.data?.recebido) === 0, "dashboard do colaborador sem valores");
+const soma = (x) => JSON.stringify(x.body.data).includes("500");
+for (const [fn, args] of [["receitas_gastos_mensal", { p_ano: 2026 }], ["saldo_diario", { p_inicio: "2026-12-01", p_fim: "2026-12-31" }]]) {
+  r = await req("m", `/api/rpc/${fn}`, { json: { args } });
+  ok(r.status === 200 && Array.isArray(r.body.data) && soma(r), `${fn} do master traz o recebido`);
+  r = await req("c", `/api/rpc/${fn}`, { json: { args } });
+  ok(!soma(r), `${fn} do colaborador sem valores`);
+}
 r = await req("c", "/api/rpc/resetar_tudo", { json: { args: {} } });
 ok(r.status === 404, "função fora da lista é recusada");
 

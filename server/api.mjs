@@ -23,7 +23,7 @@ if (!["opcional", "obrigatoria", "desligada"].includes(DUAS_ETAPAS)) throw new E
 const COOKIE_ETAPA = "tecnica_etapa";
 const LIMITE_LISTA = 1000; // mesmo corte do Supabase
 const TECH_DOMAIN = "usuarios.tecnica.local";
-const RPCS = new Set(["aprovar_orcamento", "duplicar_orcamento", "gerar_parcelas", "busca_global", "dashboard_resumo", "assinar_oc", "revogar_assinaturas_oc"]);
+const RPCS = new Set(["aprovar_orcamento", "duplicar_orcamento", "gerar_parcelas", "busca_global", "dashboard_resumo", "receitas_gastos_mensal", "saldo_diario", "assinar_oc", "revogar_assinaturas_oc"]);
 const IDENT = /^[a-z_][a-z0-9_]{0,62}$/;
 const BOT_SCHEMA = /^[a-z_][a-z0-9_]*$/.test(env("BOT_SCHEMA", "tecnica_bot")) ? env("BOT_SCHEMA", "tecnica_bot") : "tecnica_bot";
 
