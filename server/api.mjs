@@ -306,7 +306,7 @@ async function enviarCodigo(u, texto, { esperar = false } = {}) {
       body: JSON.stringify({ telefone: u.telefone, chave, texto }),
     });
     if (!r.ok) { log("erro", "codigo_senha", { motivo: `HTTP ${r.status}` }); return { ok: false, motivo: "fila" }; }
-    return { ok: true };
+    return esperar ? { ok: false, motivo: "sem_confirmacao" } : { ok: true }; // HTTP só diz "entrou na fila": sem confirmação, a provisória continua aparecendo
   } catch (e) { log("erro", "codigo_senha", { motivo: e.message }); return { ok: false, motivo: "fila" }; }
 }
 
@@ -326,10 +326,16 @@ async function codigoParaConta(r) {
   const envio = r.__envio;
   delete r.__envio;
   if (!envio?.telefone || !r.senha_provisoria) return r;
-  const codigo = await novoCodigo(envio.id);
-  const e = await enviarCodigo(envio, textoConta(codigo, envio.username, envio.nova), { esperar: true });
-  if (e.ok) { const { senha_provisoria, ...resto } = r; return { ...resto, codigo_whatsapp: true }; }
-  return { ...r, motivo_whatsapp: MOTIVOS[e.motivo] ?? MOTIVOS.sem_confirmacao };
+  try {
+    const codigo = await novoCodigo(envio.id);
+    const e = await enviarCodigo(envio, textoConta(codigo, envio.username, envio.nova), { esperar: true });
+    if (e.ok) { const { senha_provisoria, ...resto } = r; return { ...resto, codigo_whatsapp: true }; }
+    return { ...r, motivo_whatsapp: MOTIVOS[e.motivo] ?? MOTIVOS.sem_confirmacao };
+  } catch (x) {
+    // a conta já foi gravada: a provisória não pode se perder
+    log("erro", "codigo_senha", { motivo: x.code || x.message });
+    return { ...r, motivo_whatsapp: MOTIVOS.fila };
+  }
 }
 async function pedirCodigo(req, res) {
   const b = await corpoJson(req);

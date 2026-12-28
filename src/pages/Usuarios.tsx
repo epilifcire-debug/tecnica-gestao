@@ -24,7 +24,7 @@ function avisoSenha(r: Row, nome: string, nova: boolean) {
   const inicio = nova ? "Usuário cadastrado." : "Senha redefinida.";
   if (r.codigo_whatsapp) return toast.success(`${inicio} O código para ${nome} criar a senha foi para o WhatsApp da conta, pelo bot da Técnica.`, { duration: 15_000 });
   if (!r.senha_provisoria) return toast.success(inicio);
-  const porque = r.motivo_whatsapp ? ` O código não foi pelo WhatsApp porque ${r.motivo_whatsapp}.` : "";
+  const porque = r.motivo_whatsapp ? ` O código não foi pelo WhatsApp porque ${r.motivo_whatsapp}; se ele chegar depois, a pessoa pode usar o código ou a senha provisória.` : "";
   toast.success(`${inicio}${porque} Senha provisória de ${nome}: ${r.senha_provisoria}. Vale 48 horas; repasse para a pessoa.`, { duration: 120_000 });
 }
 
