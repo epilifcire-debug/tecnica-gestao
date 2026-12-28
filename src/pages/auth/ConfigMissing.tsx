@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { PainelNaTela } from "@/components/PainelNaTela";
 import { LogoMark } from "@/components/ui/Logo";
 
 /**
@@ -23,6 +24,7 @@ export function ConfigMissing() {
 
   return (
     <div className="grid min-h-dvh place-items-center bg-bg px-6 py-10 text-center">
+      <PainelNaTela anima={false} />
       <div className="w-full max-w-sm">
         <LogoMark className="mx-auto mb-8 w-10 text-ink" />
         <PlacaObra />

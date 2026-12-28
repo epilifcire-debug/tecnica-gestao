@@ -59,3 +59,6 @@ psql -d teste -f supabase/tests/01_rls_teste.sql   # 44 verificações → "TODO
 ```
 
 Desenvolvido por EFCsys • Todos os direitos reservados.
+
+## Abertura
+Depois do login e ao abrir já logado ou atualizar a página, as três barras da logo sobem, o capacete cai em cima e se abre no painel. O desenho mora no `index.html` (`#abertura`) e o movimento em `src/lib/capacete.ts`. Página nova dentro do painel já avisa que apareceu pelo `RequireModule`; tela fora dele usa `<PainelNaTela anima={false} />`.

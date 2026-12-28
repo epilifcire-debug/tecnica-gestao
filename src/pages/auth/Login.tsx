@@ -11,7 +11,7 @@ import { AuthCard } from "./AuthCard";
 import { RecuperarSenha } from "./RecuperarSenha";
 import { setSegurarEntrada } from "@/auth/segurarEntrada";
 import { transicaoTroca } from "@/lib/transicoes-login";
-import { entradaPlanta } from "@/lib/entrada-planta";
+import { entrarComCapacete } from "@/lib/capacete";
 
 const TIPO = "cortina"; // transição da Técnica (tabela "Quem usa qual" do efcsys-skills)
 const PAINEL: Record<"entrar" | "recuperar", [string, string, string]> = {
@@ -48,11 +48,11 @@ export default function Login({ inicial = "entrar" }: { inicial?: "entrar" | "re
     transicaoTroca(card.current, { tipo: TIPO, onMeio: () => { setModo(proximo); setErro(null); nav(proximo === "recuperar" ? "/esqueci-senha" : "/login", { replace: true, state: loc.state }); } });
   };
 
-  // login certo: a prancha "planta" cobre a tela, o painel carrega por baixo e ela abre já no painel
+  // login certo: a logo veste o capacete, o painel carrega por baixo e o capacete se abre já no painel
   const entrarNoPainel = async (acao: () => Promise<unknown>) => {
     setSegurarEntrada(true);
     try { await acao(); } catch (x) { setSegurarEntrada(false); throw x; }
-    await entradaPlanta(() => {
+    await entrarComCapacete(() => {
       const from = loc.state?.from;
       if (from && from !== "/login") nav(from, { replace: true });
       setSegurarEntrada(false);

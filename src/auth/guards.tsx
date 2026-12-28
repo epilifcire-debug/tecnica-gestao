@@ -5,6 +5,7 @@ import { can, homeFor, type Modulo } from "./permissions";
 import { FullScreenLoader } from "@/components/ui/Feedback";
 import { NoPermission } from "@/components/ui/States";
 import { ErrorScreen } from "@/components/ErrorScreen";
+import { PainelNaTela } from "@/components/PainelNaTela";
 
 /** Rotas autenticadas: espera a sessão ser validada (sem flash de login/admin). */
 export function RequireAuth() {
@@ -27,7 +28,7 @@ export function RequireModule({ modulo, children }: { modulo: Modulo; children: 
     if (role === "cliente") return <Navigate to={homeFor(role)} replace />;
     return <NoPermission />;
   }
-  return <>{children}</>;
+  return <>{children}<PainelNaTela /></>;
 }
 
 /** Login/recuperação: usuário já autenticado vai para a home do seu perfil. */
@@ -36,5 +37,5 @@ export function PublicOnly() {
   const segurando = useSegurarEntrada();
   if (status === "loading" && !segurando) return <FullScreenLoader label="Carregando…" />;
   if (status === "ready" && !segurando) return <Navigate to={homeFor(role)} replace />;
-  return <Outlet />;
+  return <><Outlet /><PainelNaTela anima={false} /></>;
 }

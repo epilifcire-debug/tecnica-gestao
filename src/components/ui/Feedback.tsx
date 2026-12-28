@@ -35,7 +35,7 @@ export function Spinner({ className }: { className?: string }) {
 
 export function FullScreenLoader({ label = "Carregando…" }: { label?: string }) {
   return (
-    <div className="grid min-h-dvh place-items-center" role="status" aria-live="polite">
+    <div data-carregando className="grid min-h-dvh place-items-center" role="status" aria-live="polite">
       <div className="flex flex-col items-center gap-5 animate-fade-up">
         <Logo variant="stack" size="md" />
         <div className="flex items-center gap-3 text-sm text-muted"><Spinner className="h-4 w-4" />{label}</div>

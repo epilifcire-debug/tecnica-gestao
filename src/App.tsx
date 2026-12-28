@@ -8,6 +8,7 @@ import { useAuth } from "./auth/AuthProvider";
 import Login from "./pages/auth/Login";
 import EsqueciSenha from "./pages/auth/EsqueciSenha";
 import NovaSenha from "./pages/auth/NovaSenha";
+import { PainelNaTela } from "./components/PainelNaTela";
 import type { Modulo } from "./auth/permissions";
 
 const Dashboard = lazy(() => import("./pages/Dashboard"));
@@ -48,7 +49,7 @@ export function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/esqueci-senha" element={<EsqueciSenha />} />
           </Route>
-          <Route path="/nova-senha" element={<NovaSenha />} />
+          <Route path="/nova-senha" element={<><NovaSenha /><PainelNaTela anima={false} /></>} />
 
           <Route element={<RequireAuth />}>
             <Route path="/portal/*" element={P("portal", <Portal />)} />

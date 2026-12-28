@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { LogoMark } from "./ui/Logo";
+import { PainelNaTela } from "./PainelNaTela";
 
 export type ErrorKind = "404" | "erro" | "offline" | "sem_permissao";
 
@@ -35,6 +36,7 @@ export function ErrorScreen({ kind, detalhe, acao, full = true }: { kind: ErrorK
   const base = import.meta.env.BASE_URL;
   return (
     <div className={full ? "grid min-h-dvh place-items-center bg-bg px-6 py-10 text-center" : "mx-auto max-w-md py-12 text-center"}>
+      <PainelNaTela anima={!full} />
       <div className="w-full max-w-sm">
         {full && <LogoMark className="mx-auto mb-8 w-10 text-ink" />}
         <Cavalete placa={t.placa} />
