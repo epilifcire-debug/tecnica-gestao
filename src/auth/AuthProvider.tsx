@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/data/api";
+import type { Etapa } from "@/data/api";
 import type { Profile, Role } from "@/data/types";
 import { friendlyError } from "@/lib/errors";
 
@@ -13,8 +14,10 @@ interface AuthCtx {
   profile: Profile | null;
   role: Role | null;
   recovery: boolean;
-  /** Entra e devolve como ficou o acesso (ex.: "inactive" se a conta estiver desativada). */
-  signIn(email: string, password: string): Promise<Status>;
+  /** Admin que recarregou a página entre a senha e o código. */
+  etapa: Etapa | null;
+  /** Entra e devolve como ficou o acesso (ex.: "inactive") ou a etapa que falta (admin com duas etapas). */
+  signIn(email: string, password: string): Promise<Status | Etapa>;
   signOut(reason?: string): Promise<void>;
   refresh(): Promise<void>;
 }
@@ -27,6 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [recovery, setRecovery] = useState(false);
+  const [etapa, setEtapa] = useState<Etapa | null>(null);
   const roleRef = useRef<Role | null>(null);
 
   const clearLocal = useCallback(() => {
@@ -66,7 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     Promise.race([api().getSession(), timeout]).then((s) => {
       if (!alive) return;
       if (s.recovery) setRecovery(true); // senha provisória: troca obrigatória antes de usar o app
-      if (s.user) loadAccess(s.user.id); else setStatus("anon");
+      if (s.user) loadAccess(s.user.id); else { setEtapa(s.etapa ?? null); setStatus("anon"); }
     }).catch(() => {
       if (alive) setStatus((st) => (st === "loading" ? "error" : st));
     });
@@ -85,9 +89,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [userId, loadAccess]);
 
   const value = useMemo<AuthCtx>(() => ({
-    status, userId, profile, role, recovery,
+    status, userId, profile, role, recovery, etapa,
     async signIn(email, password) {
-      await api().signIn(email, password);
+      const falta = await api().signIn(email, password);
+      if (falta) return falta;
       const s = await api().getSession();
       return s.user ? await loadAccess(s.user.id) : "anon";
     },
@@ -95,12 +100,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await api().signOut();
       clearLocal();
       setRecovery(false);
+      setEtapa(null);
       setStatus("anon");
       try { sessionStorage.removeItem("tecnica-last-route"); } catch { /* */ }
       if (reason) toast.info(reason);
     },
     async refresh() { if (userId) await loadAccess(userId); },
-  }), [status, userId, profile, role, recovery, loadAccess, clearLocal]);
+  }), [status, userId, profile, role, recovery, etapa, loadAccess, clearLocal]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

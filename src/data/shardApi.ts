@@ -1,4 +1,4 @@
-import type { Api, AuthSnapshot, ListOpts } from "./api";
+import type { Api, AuthSnapshot, Etapa, ListOpts } from "./api";
 import type { Role, Row } from "./types";
 import { RELATIONS } from "./schema";
 import { UserError } from "@/lib/errors";
@@ -25,6 +25,10 @@ async function call<T = any>(path: string, init: RequestInit & { json?: unknown 
   }
   return body as T;
 }
+
+type Entrou = { user: AuthSnapshot["user"]; trocar_senha?: boolean };
+const foto = (r: Entrou): AuthSnapshot => ({ user: r.user, recovery: !!r.trocar_senha });
+const avisar = (s: AuthSnapshot) => { if (s.recovery) emit(s, "PASSWORD_RECOVERY"); emit({ user: s.user }, "SIGNED_IN"); };
 
 const embeds = (table: string, embed?: string[]) =>
   embed?.map((alias) => {
@@ -60,15 +64,27 @@ export const shardApi: Api = {
   async removeFile(bucket, path) { await call(arqUrl(bucket, path), { method: "DELETE" }); },
 
   async getSession() {
-    const s = await call<{ user: AuthSnapshot["user"]; trocar_senha?: boolean }>("/api/auth/sessao");
-    return { user: s.user, recovery: !!s.trocar_senha };
+    const s = await call<Entrou & { etapa?: Etapa | null }>("/api/auth/sessao");
+    return { ...foto(s), etapa: s.etapa };
   },
   onAuthChange(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
   async signIn(login, password) {
     // aceita nome de usuário OU e-mail; o servidor confere e conta as tentativas
-    const r = await call<{ user: AuthSnapshot["user"]; trocar_senha: boolean }>("/api/auth/entrar", { json: { login: login.trim().toLowerCase(), senha: password } });
-    if (r.trocar_senha) emit({ user: r.user, recovery: true }, "PASSWORD_RECOVERY");
-    emit({ user: r.user }, "SIGNED_IN");
+    const r = await call<Entrou & { etapa?: Etapa }>("/api/auth/entrar", { json: { login: login.trim().toLowerCase(), senha: password, etapas: true } });
+    if (r.etapa) return r.etapa;
+    avisar(foto(r));
+    return null;
+  },
+  async confirmStep(codigo) { return foto(await call<Entrou>("/api/auth/etapa/confirmar", { json: { codigo } })); },
+  startTwoStep: (senha, codigo) => call("/api/auth/duas-etapas/iniciar", { json: { senha, codigo } }),
+  async activateTwoStep(codigo) {
+    const r = await call<Entrou & { reserva: string[] }>("/api/auth/duas-etapas/ativar", { json: { codigo } });
+    return { ...foto(r), reserva: r.reserva };
+  },
+  async finishSignIn(s) { avisar(s); },
+  twoStepStatus: () => call("/api/auth/duas-etapas"),
+  async recoverWithTwoStep(login, codigo, reserva, senha) {
+    avisar(foto(await call<Entrou>("/api/auth/duas-etapas/recuperar", { json: { login: login.trim().toLowerCase(), codigo, reserva, senha } })));
   },
   async signOut() {
     await call("/api/auth/sair", { method: "POST", json: {} }).catch(() => {});

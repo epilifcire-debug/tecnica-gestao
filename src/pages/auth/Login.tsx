@@ -9,14 +9,20 @@ import { validEmail } from "@/lib/format";
 import { IS_DEMO } from "@/lib/env";
 import { AuthCard } from "./AuthCard";
 import { RecuperarSenha } from "./RecuperarSenha";
+import { EtapaCodigo } from "./EtapaCodigo";
+import { api } from "@/data/api";
 import { setSegurarEntrada } from "@/auth/segurarEntrada";
 import { transicaoTroca } from "@/lib/transicoes-login";
 import { entrarComCapacete } from "@/lib/capacete";
 
 const TIPO = "cortina"; // transição da Técnica (tabela "Quem usa qual" do efcsys-skills)
-const PAINEL: Record<"entrar" | "recuperar", [string, string, string]> = {
+const CadastroAutenticador = lazy(() => import("@/components/auth/CadastroAutenticador").then((m) => ({ default: m.CadastroAutenticador })));
+type Modo = "entrar" | "recuperar" | "codigo" | "cadastrar";
+const PAINEL: Record<Modo, [string, string, string]> = {
   entrar: ["PLANEJAMENTO · EXECUÇÃO · RESULTADOS", "Obras bem geridas, resultados reais.", "Entre com seu usuário ou e-mail para acompanhar obras, RDOs e compras."],
   recuperar: ["ACESSO", "Criar ou recuperar senha", "Enviamos um código de 6 números para o WhatsApp da sua conta."],
+  codigo: ["ACESSO", "Mais uma etapa", "Contas de administrador entram com a senha e o código do Google Authenticator."],
+  cadastrar: ["ACESSO", "Proteja a sua conta", "Contas de administrador agora usam o Google Authenticator. O cadastro é feito uma vez só."],
 };
 const DemoLogins = IS_DEMO ? lazy(() => import("./DemoLogins")) : null;
 
@@ -28,7 +34,7 @@ function statusMsg(st?: string): string | null {
 }
 
 export default function Login({ inicial = "entrar" }: { inicial?: "entrar" | "recuperar" }) {
-  const { signIn, status } = useAuth();
+  const { signIn, status, etapa } = useAuth();
   const nav = useNavigate();
   const loc = useLocation() as { state?: { from?: string; status?: string } };
   const [email, setEmail] = useState(() => new URLSearchParams(window.location.search).get("u")?.slice(0, 254) ?? ""); // link do WhatsApp: ?u=usuario
@@ -38,20 +44,20 @@ export default function Login({ inicial = "entrar" }: { inicial?: "entrar" | "re
   // conta desativada ou sem perfil enquanto estava no app
   useEffect(() => { const m = statusMsg(status); if (m) setErro(m); }, [status]);
   const [busy, setBusy] = useState(false);
-  const [modo, setModo] = useState(inicial);
+  const [modo, setModo] = useState<Modo>(etapa ?? inicial); // etapa: recarregou a página entre a senha e o código
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => () => setSegurarEntrada(false), []);
 
   // troca entrar ↔ recuperar senha com a cortina dentro do card
-  const trocar = (proximo: "entrar" | "recuperar") => {
+  const trocar = (proximo: Modo) => {
     if (!card.current) return setModo(proximo);
     transicaoTroca(card.current, { tipo: TIPO, onMeio: () => { setModo(proximo); setErro(null); nav(proximo === "recuperar" ? "/esqueci-senha" : "/login", { replace: true, state: loc.state }); } });
   };
 
-  // login certo: a logo veste o capacete, o painel carrega por baixo e o capacete se abre já no painel
+  // login certo (ação que devolve false ainda não entrou): a logo veste o capacete, o painel carrega por baixo e o capacete se abre já no painel
   const entrarNoPainel = async (acao: () => Promise<unknown>) => {
     setSegurarEntrada(true);
-    try { await acao(); } catch (x) { setSegurarEntrada(false); throw x; }
+    try { if ((await acao()) === false) { setSegurarEntrada(false); return; } } catch (x) { setSegurarEntrada(false); throw x; }
     await entrarComCapacete(() => {
       const from = loc.state?.from;
       if (from && from !== "/login") nav(from, { replace: true });
@@ -74,6 +80,7 @@ export default function Login({ inicial = "entrar" }: { inicial?: "entrar" | "re
     try {
       await entrarNoPainel(async () => {
         const st = await signIn(email, senha);
+        if (st === "codigo" || st === "cadastrar") { setSenha(""); trocar(st); return false; }
         // o AuthProvider valida perfil/ativo; PublicOnly redireciona conforme o papel
         const m = statusMsg(st);
         if (m) throw new Error(m);
@@ -87,7 +94,16 @@ export default function Login({ inicial = "entrar" }: { inicial?: "entrar" | "re
 
   return (
     <AuthCard ref={card} painel={PAINEL[modo]}>
-      {modo === "recuperar" ? (
+      {modo === "codigo" ? (
+        <EtapaCodigo onVoltar={() => trocar("entrar")} onEntrar={(s) => entrarNoPainel(() => api().finishSignIn(s))} />
+      ) : modo === "cadastrar" ? (
+        <div className="auth-entra">
+          <h2 className="mb-4 text-2xl font-bold">Cadastre o autenticador</h2>
+          <Suspense fallback={<div className="h-64 animate-pulse rounded-xl bg-surface-2" />}>
+            <CadastroAutenticador onVoltar={() => trocar("entrar")} textoFinal="Já guardei, entrar" onPronto={(s) => entrarNoPainel(() => api().finishSignIn(s))} />
+          </Suspense>
+        </div>
+      ) : modo === "recuperar" ? (
         <RecuperarSenha loginInicial={email} onVoltar={() => trocar("entrar")} onEntrar={entrarNoPainel} />
       ) : (
         <div className="auth-entra">

@@ -16,7 +16,10 @@ export interface ListOpts {
 }
 
 export interface SessionUser { id: string; email: string }
-export interface AuthSnapshot { user: SessionUser | null; recovery?: boolean }
+/** Admin com a senha certa: falta o código do autenticador, ou falta cadastrar o autenticador. */
+export type Etapa = "codigo" | "cadastrar";
+export interface AuthSnapshot { user: SessionUser | null; recovery?: boolean; etapa?: Etapa | null }
+export interface DuasEtapas { ativo: boolean; reserva: number; modo: "opcional" | "obrigatoria" | "desligada"; cadastrados: string[] }
 
 export interface Api {
   // dados
@@ -35,7 +38,16 @@ export interface Api {
   // auth
   getSession(): Promise<AuthSnapshot>;
   onAuthChange(cb: (s: AuthSnapshot, event: string) => void): () => void;
-  signIn(email: string, password: string): Promise<void>;
+  /** Devolve a etapa que falta (admin com duas etapas) ou null se já entrou. */
+  signIn(email: string, password: string): Promise<Etapa | null>;
+  /** Estas três criam a sessão, mas só avisam o app quando a tela chamar finishSignIn (animação e códigos de reserva primeiro). */
+  confirmStep(code: string): Promise<AuthSnapshot>;
+  startTwoStep(password?: string, code?: string): Promise<{ endereco: string; chave: string }>;
+  activateTwoStep(code: string): Promise<AuthSnapshot & { reserva: string[] }>;
+  finishSignIn(s: AuthSnapshot): Promise<void>;
+  twoStepStatus(): Promise<DuasEtapas>;
+  /** Admin que esqueceu a senha: código do autenticador + código de reserva. */
+  recoverWithTwoStep(login: string, code: string, reserva: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   /** Pede o código de 6 números (WhatsApp da conta, pelo bot). Resposta igual, exista ou não a conta. */
   requestPasswordReset(login: string): Promise<void>;

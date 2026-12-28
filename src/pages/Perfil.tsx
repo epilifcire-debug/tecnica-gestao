@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Camera, KeyRound, LogOut, Save } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
@@ -13,6 +13,8 @@ import { Field, Input, PasswordInput } from "@/components/ui/Form";
 import { Card, PageHeader } from "@/components/ui/Layout";
 import { Avatar, Badge } from "@/components/ui/Feedback";
 import { useConfirm } from "@/components/ui/Modal";
+
+const DuasEtapasCard = lazy(() => import("@/components/auth/DuasEtapasCard").then((m) => ({ default: m.DuasEtapasCard })));
 
 export default function Perfil() {
   const { profile, role, refresh, signOut } = useAuth();
@@ -95,6 +97,7 @@ export default function Perfil() {
           <div className="flex justify-end sm:col-span-2"><Button type="submit" variant="secondary" loading={pBusy}>Alterar senha</Button></div>
         </form>
       </Card>
+      {(role === "admin_master" || role === "administrador") && <Suspense fallback={null}><DuasEtapasCard /></Suspense>}
       <div className="flex justify-center pt-2">
         <Button variant="ghost" icon={<LogOut className="h-4 w-4" />} onClick={async () => { if (await confirm({ title: "Sair do sistema?", confirm: "Sair" })) { await signOut(); nav("/login", { replace: true }); } }}>Sair</Button>
       </div>

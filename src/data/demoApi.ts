@@ -478,7 +478,19 @@ export const demoApi: Api = {
     if (!p.ativo) throw new Error("User is banned");
     store.set(SESSION_KEY, p.id);
     listeners.forEach((l) => l({ user: { id: p.id, email: p.email } }, "SIGNED_IN"));
+    return null;
   },
+  // duas etapas: na demonstração o cadastro aparece no Perfil, com o código 123456, e não é cobrado no login
+  async confirmStep() { return this.getSession(); },
+  async startTwoStep() { await wait(300); return { endereco: "otpauth://totp/T%C3%A9cnica%20Gest%C3%A3o:demo?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=T%C3%A9cnica%20Gest%C3%A3o", chave: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" }; },
+  async activateTwoStep(code) {
+    await wait(400);
+    if (code !== "123456") throw new Error("Código incorreto.");
+    return { ...(await this.getSession()), reserva: ["DEMO2-AAAAA", "DEMO3-BBBBB", "DEMO4-CCCCC", "DEMO5-DDDDD", "DEMO6-EEEEE", "DEMO7-FFFFF", "DEMO8-GGGGG", "DEMO9-HHHHH"] };
+  },
+  async finishSignIn() {},
+  async twoStepStatus() { return { ativo: false, reserva: 0, modo: "opcional", cadastrados: [] }; },
+  async recoverWithTwoStep() { await wait(500); },
   async signOut() {
     store.del(SESSION_KEY);
     listeners.forEach((l) => l({ user: null }, "SIGNED_OUT"));

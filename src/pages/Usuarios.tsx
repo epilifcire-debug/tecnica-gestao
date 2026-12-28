@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { KeyRound, Plus, Power, Search, ShieldCheck, UserCog } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { KeyRound, Plus, Power, Search, ShieldCheck, ShieldOff, UserCog } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuth } from "@/auth/AuthProvider";
 import { api } from "@/data/api";
@@ -45,6 +45,13 @@ export default function Usuarios() {
       .filter((p) => (aba === "todos" ? true : aba === "ativos" ? p.ativo : !p.ativo))
       .filter((p) => !t || `${p.nome} ${p.email ?? ""} ${p.username}`.toLowerCase().includes(t.toLowerCase()));
   }, [profiles.data, roles.data, aba, t]);
+  const etapas = useQuery({ queryKey: ["duas-etapas"], queryFn: () => api().twoStepStatus(), enabled: master });
+  const comEtapas = new Set(etapas.data?.cadastrados ?? []);
+  const zerar = async (u: Row) => {
+    if (!(await confirm({ title: "Zerar as duas etapas?", text: <>Use quando <strong>{u.nome}</strong> perder o celular. A pessoa sai do sistema e cadastra o Google Authenticator de novo. Antes, confirme com ela por telefone ou pessoalmente.</>, confirm: "Zerar", danger: true }))) return;
+    try { await api().invoke("admin-users", { action: "reset_2fa", user_id: u.id }); toast.success("Duas etapas zeradas."); qc.invalidateQueries({ queryKey: ["duas-etapas"] }); }
+    catch (e) { toast.error(friendlyError(e)); }
+  };
   const canManage = (r?: Role) => master || (!!r && !ADMIN_ROLES.includes(r));
 
   const toggle = async (u: Row) => {
@@ -56,7 +63,7 @@ export default function Usuarios() {
     catch (e) { toast.error(friendlyError(e)); }
   };
   const reset = async (u: Row) => {
-    if (!(await confirm({ title: "Gerar senha provisória?", text: `${u.nome} sai do sistema. Se tiver WhatsApp cadastrado, recebe pelo bot da Técnica um código para criar a senha nova; senão, você recebe uma senha provisória de 6 números, válida por 48 horas.`, confirm: "Gerar" }))) return;
+    if (!(await confirm({ title: "Gerar senha provisória?", text: `${u.nome} sai do sistema. Se tiver WhatsApp cadastrado, recebe pelo bot da Técnica um código para criar a senha nova; senão, você recebe uma senha provisória de 6 números, válida por 48 horas.${comEtapas.has(u.id) ? " Como usa duas etapas, a senha provisória aparece aqui para você." : ""}`, confirm: "Gerar" }))) return;
     try {
       const r = await api().invoke<Row>("admin-users", { action: "reset_password", user_id: u.id });
       avisoSenha(r, u.nome, false);
@@ -82,6 +89,7 @@ export default function Usuarios() {
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     <Badge tone={u.role && ADMIN_ROLES.includes(u.role) ? "pearl" : u.role === "cliente" ? "info" : "muted"}>{u.role ? ROLE_LABEL[u.role as Role] : "Sem perfil"}</Badge>
                     <Badge tone={u.ativo ? "ok" : "bad"}>{u.ativo ? "Ativo" : "Inativo"}</Badge>
+                    {master && etapas.data && u.role && ADMIN_ROLES.includes(u.role) && <Badge tone={comEtapas.has(u.id) ? "ok" : "warn"}>{comEtapas.has(u.id) ? "Duas etapas" : "Sem duas etapas"}</Badge>}
                     {u.cliente && <span className="text-[11.5px] text-muted">{u.cliente.nome}</span>}
                     <span className="text-[11.5px] text-muted">desde {date(u.created_at)}</span>
                   </div>
@@ -90,6 +98,7 @@ export default function Usuarios() {
                   <div className="flex">
                     <button aria-label="Editar" className="grid h-9 w-9 place-items-center rounded-lg text-muted hover:text-ink" onClick={() => setEdit(u)}><UserCog className="h-4 w-4" /></button>
                     <button aria-label="Redefinir senha" className="grid h-9 w-9 place-items-center rounded-lg text-muted hover:text-ink" onClick={() => reset(u)}><KeyRound className="h-4 w-4" /></button>
+                    {u.id !== userId && comEtapas.has(u.id) && <button aria-label="Zerar duas etapas" title="Zerar duas etapas" className="grid h-9 w-9 place-items-center rounded-lg text-muted hover:text-ink" onClick={() => zerar(u)}><ShieldOff className="h-4 w-4" /></button>}
                     {u.id !== userId && <button aria-label={u.ativo ? "Desativar" : "Reativar"} className={`grid h-9 w-9 place-items-center rounded-lg ${u.ativo ? "text-muted hover:text-red-300" : "text-ok"}`} onClick={() => toggle(u)}><Power className="h-4 w-4" /></button>}
                   </div>
                 )}
