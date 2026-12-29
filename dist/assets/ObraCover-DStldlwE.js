@@ -1,0 +1,1 @@
+import{aI as c,aJ as r,j as i}from"./index-eiK-8CRS.js";import{c as e}from"./charts-Yy0M7g_R.js";function u({o:a,className:o}){const s=c("obras",a.capa_path).data??r(a.codigo??0);return i.jsx("img",{src:s,alt:"",loading:"lazy",className:e("object-cover",o),onError:t=>{t.target.src=r(a.codigo??0)}})}export{u as O};

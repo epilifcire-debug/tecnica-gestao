@@ -4,7 +4,7 @@ import { Logo } from "@/components/ui/Logo";
 import { Signature } from "@/components/layout/Signature";
 import "./auth-card.css";
 
-/** Card de entrada (padrão EFCsys): marca à esquerda, formulário à direita. A cortina troca o conteúdo por dentro dele. */
+/** Card de entrada (padrão EFCsys): marca à esquerda, formulário à direita. As barras da logo trocam o conteúdo por dentro dele. */
 export const AuthCard = forwardRef<HTMLDivElement, { painel: [string, string, string]; children: ReactNode }>(function AuthCard({ painel, children }, ref) {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center px-4 py-8" style={{ paddingTop: "calc(var(--safe-top) + 2rem)" }}>

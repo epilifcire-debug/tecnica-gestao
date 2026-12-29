@@ -12,10 +12,8 @@ import { RecuperarSenha } from "./RecuperarSenha";
 import { EtapaCodigo } from "./EtapaCodigo";
 import { api } from "@/data/api";
 import { setSegurarEntrada } from "@/auth/segurarEntrada";
-import { transicaoTroca } from "@/lib/transicoes-login";
-import { entrarComCapacete } from "@/lib/capacete";
+import { entrarComLogo, trocarComLogo } from "@/lib/abertura";
 
-const TIPO = "cortina"; // transição da Técnica (tabela "Quem usa qual" do efcsys-skills)
 const CadastroAutenticador = lazy(() => import("@/components/auth/CadastroAutenticador").then((m) => ({ default: m.CadastroAutenticador })));
 type Modo = "entrar" | "recuperar" | "codigo" | "cadastrar";
 const PAINEL: Record<Modo, [string, string, string]> = {
@@ -48,17 +46,17 @@ export default function Login({ inicial = "entrar" }: { inicial?: "entrar" | "re
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => () => setSegurarEntrada(false), []);
 
-  // troca entrar ↔ recuperar senha com a cortina dentro do card
+  // troca entrar ↔ recuperar senha: as barras da logo cobrem o card e voltam (tabela "Quem usa qual" do efcsys-skills)
   const trocar = (proximo: Modo) => {
     if (!card.current) return setModo(proximo);
-    transicaoTroca(card.current, { tipo: TIPO, onMeio: () => { setModo(proximo); setErro(null); nav(proximo === "recuperar" ? "/esqueci-senha" : "/login", { replace: true, state: loc.state }); } });
+    trocarComLogo(card.current, () => { setModo(proximo); setErro(null); nav(proximo === "recuperar" ? "/esqueci-senha" : "/login", { replace: true, state: loc.state }); });
   };
 
-  // login certo (ação que devolve false ainda não entrou): a logo veste o capacete, o painel carrega por baixo e o capacete se abre já no painel
+  // login certo (ação que devolve false ainda não entrou): a logo cobre a tela, o painel carrega por baixo e as barras se abrem já no painel
   const entrarNoPainel = async (acao: () => Promise<unknown>) => {
     setSegurarEntrada(true);
     try { if ((await acao()) === false) { setSegurarEntrada(false); return; } } catch (x) { setSegurarEntrada(false); throw x; }
-    await entrarComCapacete(() => {
+    await entrarComLogo(() => {
       const from = loc.state?.from;
       if (from && from !== "/login") nav(from, { replace: true });
       setSegurarEntrada(false);

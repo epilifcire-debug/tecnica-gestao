@@ -46,7 +46,7 @@ export function RecuperarSenha({ loginInicial = "", onVoltar, onEntrar }: { logi
     if (s1.length < 8) { setErr("A senha precisa ter ao menos 8 caracteres."); return; }
     if (s1 !== s2) { setErr("As senhas não conferem."); return; }
     setBusy(true); setErr(null);
-    try { await onEntrar(() => api().confirmResetCode(login, codigo, s1)); } // já entra, com a cortina
+    try { await onEntrar(() => api().confirmResetCode(login, codigo, s1)); } // já entra, com a abertura da logo
     catch (x) { setErr(friendlyError(x)); setBusy(false); }
   };
 
