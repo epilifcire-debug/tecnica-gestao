@@ -1,1 +1,0 @@
-import{j as r,aN as o}from"./index-eiK-8CRS.js";import"./pdf-CVPFB0m4.js";import"./react-BB6AXPkn.js";import"./charts-Yy0M7g_R.js";function s(){return r.jsx(o,{kind:"404",full:!1})}export{s as default};
