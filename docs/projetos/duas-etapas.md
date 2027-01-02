@@ -23,7 +23,7 @@ Variável `DUAS_ETAPAS`:
 | `GET /api/auth/duas-etapas` | sessão de admin | ativo?, quantos códigos de reserva restam | — |
 | `POST /api/usuarios` `reset_2fa` | Master, para outro admin | apaga o cadastro e derruba as sessões da pessoa | 403 |
 
-Telas: passo do código no card de login (mesmo `CodigoOtp`), cadastro com QR, botão "Abrir no autenticador" (no celular não dá para ler o próprio QR) e chave para copiar; cartão no Perfil; "Zerar duas etapas" em Usuários.
+Telas: passo do código no card de login (mesmo `CodigoOtp`, com o `Cadeado` no lado da marca, que só abre quando o servidor confirma), cadastro com QR, botão "Abrir no autenticador" (no celular não dá para ler o próprio QR) e chave para copiar; cartão no Perfil; "Zerar duas etapas" em Usuários.
 
 ## Regras de negócio
 - R1. Sessão de admin cobrado só vale se nasceu com a segunda etapa. É conferido em `sessao()`, o único caminho de toda rota. Ligar `obrigatoria` derruba sessões antigas de admin; colaborador promovido também precisa entrar de novo.

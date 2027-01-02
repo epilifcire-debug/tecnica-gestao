@@ -8,6 +8,8 @@ import { friendlyError } from "@/lib/errors";
 import { validEmail } from "@/lib/format";
 import { IS_DEMO } from "@/lib/env";
 import { AuthCard } from "./AuthCard";
+import { Cadeado } from "@/components/auth/Cadeado";
+import type { EstadoOtp } from "@/components/auth/CodigoOtp";
 import { RecuperarSenha } from "./RecuperarSenha";
 import { EtapaCodigo } from "./EtapaCodigo";
 import { api } from "@/data/api";
@@ -43,6 +45,7 @@ export default function Login({ inicial = "entrar" }: { inicial?: "entrar" | "re
   useEffect(() => { const m = statusMsg(status); if (m) setErro(m); }, [status]);
   const [busy, setBusy] = useState(false);
   const [modo, setModo] = useState<Modo>(etapa ?? inicial); // etapa: recarregou a página entre a senha e o código
+  const [cadeado, setCadeado] = useState<{ digitos: number; estado: EstadoOtp }>({ digitos: 0, estado: "digitando" });
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => () => setSegurarEntrada(false), []);
 
@@ -91,9 +94,9 @@ export default function Login({ inicial = "entrar" }: { inicial?: "entrar" | "re
   };
 
   return (
-    <AuthCard ref={card} painel={PAINEL[modo]}>
+    <AuthCard ref={card} painel={PAINEL[modo]} figura={modo === "codigo" ? <Cadeado {...cadeado} /> : undefined}>
       {modo === "codigo" ? (
-        <EtapaCodigo onVoltar={() => trocar("entrar")} onEntrar={(s) => entrarNoPainel(() => api().finishSignIn(s))} />
+        <EtapaCodigo onVoltar={() => trocar("entrar")} onMudar={(digitos, estado) => setCadeado({ digitos, estado })} onEntrar={(s) => entrarNoPainel(() => api().finishSignIn(s))} />
       ) : modo === "cadastrar" ? (
         <div className="auth-entra">
           <h2 className="mb-4 text-2xl font-bold">Cadastre o autenticador</h2>

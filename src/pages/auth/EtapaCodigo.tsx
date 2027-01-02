@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { api, type AuthSnapshot } from "@/data/api";
 import { Button } from "@/components/ui/Button";
@@ -7,13 +7,16 @@ import CodigoOtp, { type EstadoOtp } from "@/components/auth/CodigoOtp";
 import { friendlyError } from "@/lib/errors";
 
 /** Segunda etapa do login de Admin e Master: código do Google Authenticator ou código de reserva. */
-export function EtapaCodigo({ onVoltar, onEntrar }: { onVoltar: () => void; onEntrar: (s: AuthSnapshot) => void }) {
+export function EtapaCodigo({ onVoltar, onMudar, onEntrar }: { onVoltar: () => void; onMudar: (digitos: number, estado: EstadoOtp) => void; onEntrar: (s: AuthSnapshot) => void }) {
   const [reserva, setReserva] = useState(false);
   const [codigo, setCodigo] = useState("");
   const [estado, setEstado] = useState<EstadoOtp>("digitando");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pronto = useRef<AuthSnapshot | null>(null);
+
+  // o cadeado fica no lado da marca do card: acompanha o código daqui (o de reserva não tem 6 números)
+  useEffect(() => { onMudar(reserva ? 0 : codigo.length, estado); }, [reserva, codigo, estado]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const digitar = async (v: string) => {
     setCodigo(v); setErr(null);
@@ -48,7 +51,7 @@ export function EtapaCodigo({ onVoltar, onEntrar }: { onVoltar: () => void; onEn
         </form>
       ) : (
         <>
-          <div className="mt-8"><CodigoOtp valor={codigo} onChange={digitar} estado={estado} onFimOk={() => pronto.current && onEntrar(pronto.current)} /></div>
+          <div className="mt-8"><CodigoOtp valor={codigo} onChange={digitar} estado={estado} visto={false} onFimOk={() => pronto.current && onEntrar(pronto.current)} /></div>
           {err && <p className="mt-4 text-center text-[13px] text-bad" role="alert">{err}</p>}
         </>
       )}

@@ -34,7 +34,7 @@
 
 /* acertou: cada caixa vira um ponto no seu pedaço do visto e estica até emendar com as vizinhas.
    As próprias caixas são o visto: não há outro desenho por cima. */
-.otp--ok .otp-caixa {
+.otp--ok:not(.otp--sem-visto) .otp-caixa {
   position: absolute; left: 50%; top: 50%; --x0: calc((var(--i) - 2.5) * (var(--tam) + var(--otp-vao)));
   transform: translate(calc(-50% + var(--x0)), -50%);
   animation: otp-vira-visto 1.3s both; animation-delay: calc(var(--i) * 45ms);
@@ -45,7 +45,7 @@
 .otp-caixa:nth-last-child(3) { --x: 7.1px; --y: 6.1px; --w: 25.6px; --r: -46.3deg; }
 .otp-caixa:nth-last-child(2) { --x: 17.9px; --y: -5.1px; --w: 25.6px; --r: -46.3deg; }
 .otp-caixa:nth-last-child(1) { --x: 28.6px; --y: -16.4px; --w: 25.6px; --r: -46.3deg; }
-.otp--ok .otp-digito { animation: otp-some .2s ease-in both; animation-delay: calc(380ms + var(--i) * 45ms); }
+.otp--ok:not(.otp--sem-visto) .otp-digito { animation: otp-some .2s ease-in both; animation-delay: calc(380ms + var(--i) * 45ms); }
 
 @keyframes otp-inchar {
   0% { width: 9px; height: 9px; border-radius: 50%; background: var(--otp-texto); border-color: transparent; }
@@ -63,6 +63,9 @@
   100% { width: var(--w); height: 10px; border-radius: 6px; border-color: var(--otp-ok); background: var(--otp-ok); box-shadow: none; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(var(--r)); }
 }
 @keyframes otp-some { to { opacity: 0; transform: scale(.4); } }
+
+/* sem o visto: as caixas só ficam verdes */
+.otp--ok.otp--sem-visto .otp-caixa { border-color: var(--otp-ok); background: var(--otp-ok-fundo); color: var(--otp-ok-texto); }
 
 /* campos de senha entram depois do visto */
 .otp-libera { animation: otp-libera .35s ease-out both; }
